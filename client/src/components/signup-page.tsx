@@ -89,7 +89,13 @@ export default function SignupPage() {
       }
 
       await syncProfileWithBackend(data.session.access_token, fullName.trim())
-      router.push('/dashboard')
+      const params = new URLSearchParams(window.location.search)
+      const redirectedFrom = params.get('redirectedFrom')
+      const target =
+        redirectedFrom && redirectedFrom.startsWith('/') && !redirectedFrom.startsWith('//')
+          ? redirectedFrom
+          : '/browse'
+      router.push(target)
       router.refresh()
     } catch (err) {
       const mapped = mapAuthError(err, 'otp')

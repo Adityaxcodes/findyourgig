@@ -2,6 +2,10 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import authRouter from "./routes/auth.js";
+import usersRouter from "./routes/users.js";
+import gigsRouter from "./routes/gigs.js";
+import conversationsRouter from "./routes/conversations.js";
+import { expirePastGigs } from "./controllers/gigsController.js";
 
 const app = express();
 const PORT = process.env.PORT || 5001;
@@ -26,6 +30,15 @@ app.get("/api/health", (_req, res) => {
 
 // Auth & Profile routes
 app.use("/api/auth", authRouter);
+
+// User profile routes
+app.use("/api/users", usersRouter);
+
+// Gig routes
+app.use("/api/gigs", gigsRouter);
+
+// Conversation & chat routes
+app.use("/api/conversations", conversationsRouter);
 
 // 404 handler
 app.use((_req, res) => {
@@ -55,6 +68,14 @@ app.use(
 const server = app.listen(PORT, () => {
   console.log(`FindYourGig API running on http://localhost:${PORT}`);
 });
+
+// Scheduled expiry task: transition OPEN gigs past their work-date expiry to EXPIRED
+const EXPIRY_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+setInterval(() => {
+  expirePastGigs().catch((err) => {
+    console.error("Scheduled gig expiry task error:", err);
+  });
+}, EXPIRY_CHECK_INTERVAL_MS).unref();
 
 server.on("error", (err: NodeJS.ErrnoException) => {
   if (err.code === "EADDRINUSE") {

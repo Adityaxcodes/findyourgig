@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowDown,
@@ -10,11 +11,13 @@ import {
   CalendarDays,
   Compass,
   Heart,
+  LogOut,
   ShoppingBag,
   Sparkles,
   Users,
   Wrench,
 } from 'lucide-react'
+import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 
 const features = [
   {

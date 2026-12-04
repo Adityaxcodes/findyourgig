@@ -143,3 +143,33 @@ Implemented the full Supabase Phone OTP authentication architecture across the N
 - `cd client && npx next build --webpack` → **Passed** (exit code 0; compiled `/`, `/dashboard`, `/login`, `/signup`, and middleware; note: Turbopack default `npm run build` was avoided due to previously observed CSS panic in sandbox)
 - `cd server && npm run typecheck && npm run build` → **Passed** (exit code 0)
 - `cd server && npm run db:generate` → **Passed** (exit code 0; generated `drizzle/0000_gifted_silhouette.sql`)
+
+
+## 2026-12-01 — FindYourGig V1 Marketplace Implementation (Milestones 1–7)
+
+### Summary
+Implemented FindYourGig V1 hyperlocal gig marketplace across `server/` (Express + Drizzle ORM + PostGIS) and `client/` (Next.js App Router + Supabase Auth & Storage) while preserving existing Phone OTP authentication and brand design tokens.
+
+### Milestones Completed
+1. **Milestone 1 (Database Foundation):**
+   - Verified PostGIS `3.3.7` enabled in Supabase PostgreSQL.
+   - Applied `server/drizzle/0001_gigs_and_user_location.sql`: added 4 nullable columns to `public.users` (`location_name`, `latitude`, `longitude`, `profile_photo_url`) while preserving `phone` and existing records; created `public.gigs` with `GEOGRAPHY(POINT, 4326)`, FK to `public.users(id)`, 6 check constraints, RLS policies, and 5 indexes including GiST on `location_point`.
+2. **Milestone 2 (User Profile & Storage):**
+   - Added `GET /api/users/me` and `PATCH /api/users/me` (`server/src/controllers/userController.ts`, `server/src/routes/users.ts`).
+   - Created `profile-photos` Supabase Storage bucket with 4 user-scoped RLS policies on `storage.objects`.
+   - Updated profile UI (`client/src/components/dashboard-client.tsx`) for photo upload, name/location editing, and read-only Supabase Auth phone display.
+3. **Milestone 3 (Create Gig):**
+   - Added centralized gig constants (`server/src/constants/gigs.ts`), IANA timezone expiry calculation (`server/src/utils/timezone.ts`), and `POST /api/gigs` (`server/src/controllers/gigsController.ts`).
+   - Built `/create-gig` (`client/src/app/create-gig/page.tsx`, `client/src/components/create-gig-client.tsx`) with validation, conditional `Other` category, INR ₹ payment + `Negotiable`, phone privacy notice, and preview mode.
+4. **Milestone 4 (My Gigs):**
+   - Added `GET /api/gigs/mine`, `PATCH /api/gigs/:id`, `PATCH /api/gigs/:id/close`, `PATCH /api/gigs/:id/reopen`, `DELETE /api/gigs/:id` (soft-delete), and a 5-minute `OPEN -> EXPIRED` background task in `server/src/index.ts`.
+   - Built `/my-gigs` (`client/src/app/my-gigs/page.tsx`, `client/src/components/my-gigs-client.tsx`) with Open/Closed/Expired tabs, inline edit, close, reopen (requiring future work date for expired gigs), and delete confirmation.
+5. **Milestone 5 (Browse Gigs):**
+   - Added `GET /api/gigs` using PostGIS `ST_DWithin` and `ST_Distance` with keyword search, category/payment/date filters, pagination, and strict privacy (no creator phone numbers or raw coordinates).
+   - Built `/browse` (`client/src/app/browse/page.tsx`, `client/src/components/browse-client.tsx`) with device/manual location selector (`sessionStorage` only), 5/10/20/50 km radius, filters, cards, and empty/error/pagination states.
+6. **Milestone 6 (Gig Details):**
+   - Added `GET /api/gigs/:id` retrieving canonical verified creator phone from Supabase Auth for `OPEN` gigs (`404` for deleted gigs, hides contact for closed/expired).
+   - Built `/gigs/[id]` (`client/src/app/gigs/[id]/page.tsx`, `client/src/components/gig-details-client.tsx`) with `tel:` link, desktop copy button, own-gig management link, and closed/expired/not-found states.
+7. **Milestone 7 (Integration & Hardening):**
+   - Added `/profile` (`client/src/app/profile/page.tsx`), redirected `/dashboard` → `/browse`, and updated `/login`, `/signup`, and middleware redirects to `/browse`.
+   - Protected `/browse`, `/create-gig`, `/my-gigs`, `/gigs`, `/profile`, and `/dashboard` in `client/src/lib/supabase/middleware.ts`.

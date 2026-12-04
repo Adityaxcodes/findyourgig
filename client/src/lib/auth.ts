@@ -1,9 +1,23 @@
+import { getSupabaseBrowserClient } from './supabase/client'
+
 export interface UserProfile {
   id: string
   fullName: string
-  phone: string
+  phone: string | null
+  locationName?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  profilePhotoUrl?: string | null
   createdAt: string
   updatedAt: string
+}
+
+export interface UpdateUserProfilePayload {
+  fullName?: string
+  locationName?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  profilePhotoUrl?: string | null
 }
 
 /**
@@ -161,4 +175,95 @@ export async function fetchProfileFromBackend(accessToken: string): Promise<User
   }
 
   return data.user as UserProfile
+}
+
+/**
+ * Fetches the authenticated user's profile from GET /api/users/me.
+ */
+export async function fetchUserProfileFromBackend(accessToken: string): Promise<UserProfile | null> {
+  const res = await fetch(`${API_BASE_URL}/api/users/me`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  })
+
+  if (res.status === 404) {
+    return null
+  }
+
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || 'Failed to load user profile.')
+  }
+
+  return data.user as UserProfile
+}
+
+/**
+ * Updates the authenticated user's profile via PATCH /api/users/me.
+ */
+export async function updateUserProfileOnBackend(
+  accessToken: string,
+  payload: UpdateUserProfilePayload
+): Promise<UserProfile> {
+  const res = await fetch(`${API_BASE_URL}/api/users/me`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  })
+
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error || 'Failed to update your profile.')
+  }
+
+  return data.user as UserProfile
+}
+
+const ALLOWED_PHOTO_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+])
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024 // 5 MB
+
+/**
+ * Uploads a profile photo to Supabase Storage under `<userId>/<timestamp>.<ext>`
+ * and returns its public URL.
+ */
+export async function uploadProfilePhoto(userId: string, file: File): Promise<string> {
+  if (!ALLOWED_PHOTO_TYPES.has(file.type)) {
+    throw new Error('Please upload a JPEG, PNG, WebP, or GIF image.')
+  }
+
+  if (file.size > MAX_PHOTO_BYTES) {
+    throw new Error('Profile photo must be 5 MB or smaller.')
+  }
+
+  const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+  const filePath = `${userId}/${Date.now()}.${ext}`
+  const supabase = getSupabaseBrowserClient()
+
+  const { error: uploadError } = await supabase.storage
+    .from('profile-photos')
+    .upload(filePath, file, {
+      cacheControl: '3600',
+      upsert: true,
+    })
+
+  if (uploadError) {
+    throw new Error(uploadError.message || 'Failed to upload profile photo.')
+  }
+
+  const { data } = supabase.storage.from('profile-photos').getPublicUrl(filePath)
+  if (!data?.publicUrl) {
+    throw new Error('Could not retrieve uploaded photo URL.')
+  }
+
+  return data.publicUrl
 }

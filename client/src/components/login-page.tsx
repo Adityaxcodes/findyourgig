@@ -112,7 +112,13 @@ export function LoginPage() {
 
       // Retrieve or create profile in PostgreSQL (idempotent, no duplicates)
       await syncProfileWithBackend(data.session.access_token)
-      router.push('/dashboard')
+      const params = new URLSearchParams(window.location.search)
+      const redirectedFrom = params.get('redirectedFrom')
+      const target =
+        redirectedFrom && redirectedFrom.startsWith('/') && !redirectedFrom.startsWith('//')
+          ? redirectedFrom
+          : '/browse'
+      router.push(target)
       router.refresh()
     } catch (err) {
       const mapped = mapAuthError(err, 'otp')
