@@ -52,3 +52,35 @@
 ## 9. Final Git Status & Branch
 - Branch: `main`
 - Modified & untracked files as listed in `git status -s` (including migrations `0004`–`0008`, `server/src/**`, `client/src/**`, and `docs/FindYourGig_V3_Final_Implementation_Plan.md`).
+
+
+---
+
+## 10. Demo Database Seeder Investigation & Fix (`server/findyourgig-seed-demo.mjs`)
+- **Root Cause of Silent / Failed Execution:**
+  1. Line 1 of `server/findyourgig-seed-demo.mjs` was a blank line before `#!/usr/bin / env node` on line 2, causing Node.js to treat `#!` as invalid JavaScript syntax (`SyntaxError: Invalid or unexpected token`) instead of a shebang.
+  2. Additionally, the original script inserted into `public.*` tables via Supabase PostgREST (`supabase.from(...).insert(...)`), which failed with `permission denied for table users`, and omitted `gigs.location_point` (which `browseGigs` requires for PostGIS `ST_DWithin` radius filtering).
+  3. It also cleaned up prior demo users before verifying database/storage connectivity.
+- **Changes Made:**
+  - Fixed shebang on line 1 (`#!/usr/bin/env node`), wrapped execution in an explicit `async function main()` with structured `[START]`, `[CHECK]`, `[CLEANUP]`, `[SEED]`, `[VERIFY]`, `[SUCCESS]`, and `[ERROR]` logs, and loaded `server/.env` reliably relative to `import.meta.url`.
+  - Added pre-cleanup connectivity checks (`SELECT 1` via PostgreSQL, `storage.listBuckets()`, and `profile-photos` bucket verification) before removing any prior `findyourgig_demo_seed_v1` accounts.
+  - Switched PostgreSQL table inserts to direct `postgres` (`DATABASE_URL`) batch inserts and populated `gigs.location_point` with `ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography`.
+  - Added post-seed SQL verification counts for both seeded and preserved records.
+- **Files Modified:**
+  - `server/findyourgig-seed-demo.mjs`
+  - `AGENT_IMPLEMENTATION_TRACK.md`
+- **Database Records Created & Preserved (Verified):**
+  - `users`: 50 seeded (`3` existing users preserved)
+  - `gigs`: 300 seeded (`300` with `location_point`, `4` existing gigs preserved)
+  - `gig_applications`: 505 seeded
+  - `conversations`: 100 seeded
+  - `messages`: 600 seeded
+  - `reviews`: 120 seeded
+  - `user_blocks`: 7 seeded
+  - `user_reports`: 6 seeded
+  - Storage (`profile-photos/demo-seed`): 50 PNG avatars uploaded
+  - PostGIS radius query check (`ST_DWithin` 10 km around Hyderabad): 10 `OPEN` listed gigs matched
+- **Run Command (from `server/`):**
+  ```bash
+  CONFIRM_DEMO_SEED=YES node findyourgig-seed-demo.mjs
+  ```
