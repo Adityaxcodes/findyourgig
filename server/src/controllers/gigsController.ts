@@ -8,7 +8,7 @@ import {
   PAYMENT_TYPES,
 } from "../constants/gigs.js";
 import { getDb } from "../db/index.js";
-import { gigs, users } from "../db/schema.js";
+import { gigApplications, gigs, users } from "../db/schema.js";
 import { getSupabaseAdmin } from "../config/supabase.js";
 import {
   computeWorkDateExpiryUtc,
@@ -362,6 +362,10 @@ const myGigSelectFields = {
   expiresAt: gigs.expiresAt,
   status: gigs.status,
   isListed: gigs.isListed,
+  workerId: gigs.workerId,
+  ownerConfirmedAt: gigs.ownerConfirmedAt,
+  workerConfirmedAt: gigs.workerConfirmedAt,
+  completionRequestedBy: gigs.completionRequestedBy,
   completedAt: gigs.completedAt,
   createdAt: gigs.createdAt,
   updatedAt: gigs.updatedAt,
@@ -977,13 +981,33 @@ export async function completeGig(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    if (existing.status !== "IN_PROGRESS" || !existing.workerId) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: "INVALID_TRANSITION",
+          message:
+            existing.status !== "IN_PROGRESS"
+              ? `Cannot complete a gig with status ${existing.status}.`
+              : "A worker must be accepted before completion can be confirmed.",
+        },
+      });
+      return;
+    }
+
     const now = new Date();
+    const nextOwnerConfirmedAt = existing.ownerConfirmedAt ?? now;
+    const bothConfirmed =
+      nextOwnerConfirmedAt !== null && existing.workerConfirmedAt !== null;
+
     const [updated] = await db
       .update(gigs)
       .set({
-        status: "COMPLETED",
+        ownerConfirmedAt: nextOwnerConfirmedAt,
+        completionRequestedBy: existing.completionRequestedBy ?? req.user.id,
+        status: bothConfirmed ? "COMPLETED" : "IN_PROGRESS",
         isListed: false,
-        completedAt: now,
+        completedAt: bothConfirmed ? existing.completedAt ?? now : null,
         updatedAt: now,
       })
       .where(and(eq(gigs.id, existing.id), eq(gigs.creatorId, req.user.id)))
@@ -992,7 +1016,9 @@ export async function completeGig(req: Request, res: Response): Promise<void> {
     res.status(200).json({
       success: true,
       data: updated,
-      message: "Gig marked as completed.",
+      message: bothConfirmed
+        ? "Gig marked as completed."
+        : "Your completion confirmation is recorded. Waiting for the worker to confirm.",
     });
   } catch (err) {
     console.error("completeGig error:", err);
@@ -1543,6 +1569,10 @@ export async function getGigById(req: Request, res: Response): Promise<void> {
         expiresAt: gigs.expiresAt,
         status: gigs.status,
         isListed: gigs.isListed,
+        workerId: gigs.workerId,
+        ownerConfirmedAt: gigs.ownerConfirmedAt,
+        workerConfirmedAt: gigs.workerConfirmedAt,
+        completionRequestedBy: gigs.completionRequestedBy,
         completedAt: gigs.completedAt,
         deletedAt: gigs.deletedAt,
         createdAt: gigs.createdAt,
@@ -1572,6 +1602,28 @@ export async function getGigById(req: Request, res: Response): Promise<void> {
       effectiveStatus = "EXPIRED";
     }
     const isOwnGig = row.creatorId === req.user.id;
+    const isAssignedWorker = row.workerId !== null && row.workerId === req.user.id;
+
+    let myApplication: { id: string; status: string; createdAt: Date } | null = null;
+    if (!isOwnGig) {
+      const [appRow] = await db
+        .select({
+          id: gigApplications.id,
+          status: gigApplications.status,
+          createdAt: gigApplications.createdAt,
+        })
+        .from(gigApplications)
+        .where(
+          and(
+            eq(gigApplications.gigId, row.id),
+            eq(gigApplications.workerId, req.user.id)
+          )
+        )
+        .limit(1);
+      if (appRow) {
+        myApplication = appRow;
+      }
+    }
 
     let creatorPhone: string | null = null;
     // Phone only shown for OPEN gigs (not IN_PROGRESS) - will be shared via chat in V2
@@ -1612,7 +1664,16 @@ export async function getGigById(req: Request, res: Response): Promise<void> {
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         isOwnGig,
+        isAssignedWorker,
+        workerId: isOwnGig || isAssignedWorker ? row.workerId : null,
+        ownerConfirmedAt: isOwnGig || isAssignedWorker ? row.ownerConfirmedAt : null,
+        workerConfirmedAt: isOwnGig || isAssignedWorker ? row.workerConfirmedAt : null,
+        completionRequestedBy:
+          isOwnGig || isAssignedWorker ? row.completionRequestedBy : null,
+        completedAt: row.completedAt,
+        myApplication,
         creator: {
+          id: row.creatorId,
           name: row.creatorName,
           profilePhotoUrl: row.creatorPhotoUrl ?? null,
           phone: creatorPhone,

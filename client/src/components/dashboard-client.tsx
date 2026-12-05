@@ -3,7 +3,12 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Camera, Loader2, LogOut, MapPin, MessageSquare, Phone, Plus, ShieldCheck, User } from 'lucide-react'
+import { Camera, Loader2, LogOut, MessageSquare, Phone, Plus, ShieldCheck, User } from 'lucide-react'
+import {
+  LocationAutocomplete,
+  type SelectedLocationValue,
+} from '@/components/location-autocomplete'
+import { reverseGeocodeLabel } from '@/lib/locations'
 import {
   fetchUserProfileFromBackend,
   syncProfileWithBackend,
@@ -25,9 +30,13 @@ export function DashboardClient() {
 
   // Editable profile fields
   const [fullNameInput, setFullNameInput] = useState('')
-  const [locationInput, setLocationInput] = useState('')
-  const [latitude, setLatitude] = useState<number | null>(null)
-  const [longitude, setLongitude] = useState<number | null>(null)
+  const [bioInput, setBioInput] = useState('')
+  const [selectedLocation, setSelectedLocation] = useState<SelectedLocationValue>({
+    label: '',
+    latitude: null,
+    longitude: null,
+  })
+  const [locating, setLocating] = useState(false)
   const [saving, setSaving] = useState(false)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
@@ -61,9 +70,12 @@ export function DashboardClient() {
           if (!active) return
           setProfile(resolved)
           setFullNameInput(resolved.fullName ?? '')
-          setLocationInput(resolved.locationName ?? '')
-          setLatitude(resolved.latitude ?? null)
-          setLongitude(resolved.longitude ?? null)
+          setBioInput(resolved.bio ?? '')
+          setSelectedLocation({
+            label: resolved.locationName ?? '',
+            latitude: resolved.latitude ?? null,
+            longitude: resolved.longitude ?? null,
+          })
         } catch (apiErr) {
           if (active) {
             setError(
@@ -143,19 +155,34 @@ export function DashboardClient() {
     }
 
     setError(null)
+    setLocating(true)
     navigator.geolocation.getCurrentPosition(
-      (position) => {
+      async (position) => {
         const lat = Number(position.coords.latitude.toFixed(6))
         const lng = Number(position.coords.longitude.toFixed(6))
-        setLatitude(lat)
-        setLongitude(lng)
-        if (!locationInput.trim()) {
-          setLocationInput(`${lat}, ${lng}`)
+        let label = 'Current Location'
+        try {
+          const supabase = getSupabaseBrowserClient()
+          const {
+            data: { session },
+          } = await supabase.auth.getSession()
+          if (session) {
+            label = await reverseGeocodeLabel(session.access_token, lat, lng)
+          }
+        } catch {
+          // Keep 'Current Location' fallback
         }
-        setStatusMessage('Location coordinates captured. Click Save Profile to apply.')
+        setSelectedLocation({
+          label,
+          latitude: lat,
+          longitude: lng,
+        })
+        setLocating(false)
+        setStatusMessage('Location detected. Click Save Profile to apply.')
       },
       () => {
-        setError('Could not access your device location. You can enter your locality manually.')
+        setLocating(false)
+        setError('Could not access your device location. Please search and select a place from the suggestions.')
       },
       { enableHighAccuracy: false, timeout: 10000 }
     )
@@ -168,6 +195,15 @@ export function DashboardClient() {
     const trimmedName = fullNameInput.trim()
     if (trimmedName.length < 2 || trimmedName.length > 100) {
       setError('Full name must be between 2 and 100 characters.')
+      return
+    }
+
+    const trimmedLocation = selectedLocation.label.trim()
+    if (
+      trimmedLocation.length > 0 &&
+      (selectedLocation.latitude === null || selectedLocation.longitude === null)
+    ) {
+      setError('Please select a valid location from the suggestions list or clear the location field.')
       return
     }
 
@@ -186,19 +222,22 @@ export function DashboardClient() {
         return
       }
 
-      const trimmedLocation = locationInput.trim()
       const updated = await updateUserProfileOnBackend(session.access_token, {
         fullName: trimmedName,
+        bio: bioInput.trim() ? bioInput.trim() : null,
         locationName: trimmedLocation ? trimmedLocation : null,
-        latitude,
-        longitude,
+        latitude: trimmedLocation ? selectedLocation.latitude : null,
+        longitude: trimmedLocation ? selectedLocation.longitude : null,
       })
 
       setProfile(updated)
       setFullNameInput(updated.fullName ?? '')
-      setLocationInput(updated.locationName ?? '')
-      setLatitude(updated.latitude ?? null)
-      setLongitude(updated.longitude ?? null)
+      setBioInput(updated.bio ?? '')
+      setSelectedLocation({
+        label: updated.locationName ?? '',
+        latitude: updated.latitude ?? null,
+        longitude: updated.longitude ?? null,
+      })
       setStatusMessage('Profile saved successfully.')
       router.push('/browse')
     } catch (err) {
@@ -332,6 +371,9 @@ export function DashboardClient() {
                         </span>
                       </button>
                       <span className="profile-hint">JPEG, PNG, WebP or GIF up to 5 MB.</span>
+                      <Link href={`/users/${profile.id}`} className="chat-gig-link">
+                        View Public Profile &amp; Gig History
+                      </Link>
                     </div>
                   </div>
 
@@ -353,27 +395,28 @@ export function DashboardClient() {
                     </label>
 
                     <label className="profile-field">
-                      <span className="meta-label">Location</span>
-                      <div className="profile-location-row">
-                        <div className="profile-input-wrap">
-                          <MapPin size={15} />
-                          <input
-                            type="text"
-                            value={locationInput}
-                            onChange={(e) => setLocationInput(e.target.value)}
-                            placeholder="City or locality (e.g. Madhapur, Hyderabad)"
-                            maxLength={255}
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          className="profile-secondary-btn"
-                          onClick={handleUseDeviceLocation}
-                        >
-                          Use GPS
-                        </button>
-                      </div>
+                      <span className="meta-label">Short Bio</span>
+                      <textarea
+                        className="gig-textarea"
+                        rows={3}
+                        value={bioInput}
+                        onChange={(e) => setBioInput(e.target.value)}
+                        placeholder="Share a brief summary of your skills or work experience…"
+                        maxLength={500}
+                      />
                     </label>
+
+                    <div className="profile-field">
+                      <span className="meta-label">Location</span>
+                      <LocationAutocomplete
+                        value={selectedLocation}
+                        onChange={setSelectedLocation}
+                        placeholder="Search your city or locality…"
+                        onUseDeviceLocation={handleUseDeviceLocation}
+                        locating={locating}
+                        disabled={saving}
+                      />
+                    </div>
 
                     <div className="dashboard-meta">
                       <div className="dashboard-meta-item">

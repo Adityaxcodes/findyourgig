@@ -3,7 +3,12 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, CheckCircle2, Eye, Loader2, MapPin, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Eye, ShieldAlert } from 'lucide-react'
+import {
+  LocationAutocomplete,
+  type SelectedLocationValue,
+} from '@/components/location-autocomplete'
+import { reverseGeocodeLabel } from '@/lib/locations'
 import {
   createGigOnBackend,
   DURATION_UNITS,
@@ -60,9 +65,11 @@ export function CreateGigClient() {
   const [description, setDescription] = useState('')
 
   // Section B — Work Location
-  const [locationName, setLocationName] = useState('')
-  const [latitude, setLatitude] = useState('')
-  const [longitude, setLongitude] = useState('')
+  const [selectedLocation, setSelectedLocation] = useState<SelectedLocationValue>({
+    label: '',
+    latitude: null,
+    longitude: null,
+  })
   const [locating, setLocating] = useState(false)
 
   // Section C — Schedule
@@ -112,24 +119,36 @@ export function CreateGigClient() {
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
-      setError('Geolocation is not supported by your browser. Please enter coordinates manually.')
+      setError('Geolocation is not supported by your browser. Please search and select a location from the list.')
       return
     }
     setError(null)
     setLocating(true)
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = pos.coords.latitude.toFixed(6)
-        const lng = pos.coords.longitude.toFixed(6)
-        setLatitude(lat)
-        setLongitude(lng)
-        if (!locationName.trim()) {
-          setLocationName(`${lat}, ${lng}`)
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6))
+        const lng = Number(pos.coords.longitude.toFixed(6))
+        let label = 'Current Location'
+        try {
+          const supabase = getSupabaseBrowserClient()
+          const {
+            data: { session },
+          } = await supabase.auth.getSession()
+          if (session) {
+            label = await reverseGeocodeLabel(session.access_token, lat, lng)
+          }
+        } catch {
+          // Keep 'Current Location' fallback
         }
+        setSelectedLocation({
+          label,
+          latitude: lat,
+          longitude: lng,
+        })
         setLocating(false)
       },
       () => {
-        setError('Could not access device location. Please enter the work location and coordinates manually.')
+        setError('Could not access device location. Please search and select a valid place from the suggestions.')
         setLocating(false)
       },
       { enableHighAccuracy: false, timeout: 10000 }
@@ -151,16 +170,12 @@ export function CreateGigClient() {
     if (description.trim().length < 10) {
       return 'Description must be at least 10 characters.'
     }
-    if (locationName.trim().length < 2) {
-      return 'Please enter the work location or locality.'
-    }
-    const lat = Number(latitude)
-    const lng = Number(longitude)
-    if (!latitude.trim() || Number.isNaN(lat) || lat < -90 || lat > 90) {
-      return 'Latitude must be a valid number between -90 and 90.'
-    }
-    if (!longitude.trim() || Number.isNaN(lng) || lng < -180 || lng > 180) {
-      return 'Longitude must be a valid number between -180 and 180.'
+    if (
+      selectedLocation.label.trim().length < 2 ||
+      selectedLocation.latitude === null ||
+      selectedLocation.longitude === null
+    ) {
+      return 'Please select a valid work location from the suggestions or use your current location.'
     }
     if (!workDate) {
       return 'Please select a work date.'
@@ -208,9 +223,9 @@ export function CreateGigClient() {
         description: description.trim(),
         category,
         customCategory: category === 'OTHER' ? customCategory.trim() : null,
-        locationName: locationName.trim(),
-        latitude: Number(latitude),
-        longitude: Number(longitude),
+        locationName: selectedLocation.label.trim(),
+        latitude: selectedLocation.latitude!,
+        longitude: selectedLocation.longitude!,
         workDate,
         startTime,
         duration: Number(duration),
@@ -333,7 +348,7 @@ export function CreateGigClient() {
                   <div className="gig-preview-grid">
                     <div>
                       <span className="meta-label">Location</span>
-                      <strong>{locationName || '—'}</strong>
+                      <strong>{selectedLocation.label || '—'}</strong>
                     </div>
                     <div>
                       <span className="meta-label">Schedule</span>
@@ -455,63 +470,19 @@ export function CreateGigClient() {
                   <div className="gig-section">
                     <h2 className="gig-section-title">B. Work Location</h2>
                     <p className="profile-hint">
-                      Enter the locality where the work will be performed (not necessarily your current location).
+                      Search and select the locality where the work will be performed.
                     </p>
 
-                    <label className="profile-field">
+                    <div className="profile-field">
                       <span className="meta-label">Work Locality / Address *</span>
-                      <div className="profile-location-row">
-                        <div className="profile-input-wrap">
-                          <MapPin size={15} />
-                          <input
-                            type="text"
-                            value={locationName}
-                            onChange={(e) => setLocationName(e.target.value)}
-                            placeholder="e.g. Madhapur, Hyderabad"
-                            maxLength={255}
-                            required
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          className="profile-secondary-btn"
-                          onClick={handleUseCurrentLocation}
-                          disabled={locating}
-                        >
-                          {locating ? <Loader2 size={14} className="spin-icon" /> : null}
-                          <span>{locating ? 'Locating…' : 'Use GPS'}</span>
-                        </button>
-                      </div>
-                    </label>
-
-                    <div className="gig-two-col">
-                      <label className="profile-field">
-                        <span className="meta-label">Latitude *</span>
-                        <div className="profile-input-wrap">
-                          <input
-                            type="number"
-                            step="any"
-                            value={latitude}
-                            onChange={(e) => setLatitude(e.target.value)}
-                            placeholder="e.g. 17.4483"
-                            required
-                          />
-                        </div>
-                      </label>
-
-                      <label className="profile-field">
-                        <span className="meta-label">Longitude *</span>
-                        <div className="profile-input-wrap">
-                          <input
-                            type="number"
-                            step="any"
-                            value={longitude}
-                            onChange={(e) => setLongitude(e.target.value)}
-                            placeholder="e.g. 78.3915"
-                            required
-                          />
-                        </div>
-                      </label>
+                      <LocationAutocomplete
+                        value={selectedLocation}
+                        onChange={setSelectedLocation}
+                        placeholder="Search locality or city (e.g. Madhapur, Hyderabad)"
+                        onUseDeviceLocation={handleUseCurrentLocation}
+                        locating={locating}
+                        disabled={submitting}
+                      />
                     </div>
                   </div>
 

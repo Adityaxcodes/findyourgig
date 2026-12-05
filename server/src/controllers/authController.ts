@@ -52,23 +52,39 @@ export async function syncProfile(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // 2. Ensure phone exists on the verified Supabase Auth user
-    const verifiedPhone = req.user.phone;
-    if (!verifiedPhone) {
+    // 2. Ensure the authenticated user has at least a verified phone or email
+    const verifiedPhone = req.user.phone ?? null;
+    const verifiedEmail = req.user.email ?? null;
+    if (!verifiedPhone && !verifiedEmail) {
       res.status(400).json({
         success: false,
-        error: "Authenticated account does not have a verified phone number.",
+        error: "Authenticated account does not have a verified phone number or email.",
       });
       return;
     }
 
-    // 3. Determine full name from validated body or Supabase user_metadata
+    // 3. Determine full name from validated body or Supabase user_metadata (Phone OTP or Google OAuth)
     const metadataFullName =
       typeof req.user.userMetadata.full_name === "string"
         ? req.user.userMetadata.full_name.trim()
+        : typeof req.user.userMetadata.name === "string"
+          ? req.user.userMetadata.name.trim()
+          : "";
+
+    const emailFallbackName =
+      verifiedEmail && verifiedEmail.includes("@")
+        ? verifiedEmail.split("@")[0]!.trim()
         : "";
 
-    const resolvedFullName = parsed.data.fullName || metadataFullName;
+    const resolvedFullName =
+      parsed.data.fullName ||
+      (metadataFullName.length >= 2 ? metadataFullName : "") ||
+      (verifiedEmail
+        ? emailFallbackName.length >= 2
+          ? emailFallbackName
+          : "FindYourGig User"
+        : "");
+
     if (!resolvedFullName || resolvedFullName.length < 2) {
       res.status(400).json({
         success: false,
@@ -77,6 +93,15 @@ export async function syncProfile(req: Request, res: Response): Promise<void> {
       return;
     }
 
+    const metadataAvatar =
+      typeof req.user.userMetadata.avatar_url === "string"
+        ? req.user.userMetadata.avatar_url.trim()
+        : typeof req.user.userMetadata.picture === "string"
+          ? req.user.userMetadata.picture.trim()
+          : "";
+    const resolvedPhotoUrl =
+      metadataAvatar && metadataAvatar.length <= 500 ? metadataAvatar : null;
+
     // 4. Insert new profile with id matching Supabase Auth UUID
     const [created] = await db
       .insert(users)
@@ -84,6 +109,7 @@ export async function syncProfile(req: Request, res: Response): Promise<void> {
         id: req.user.id,
         fullName: resolvedFullName,
         phone: verifiedPhone,
+        profilePhotoUrl: resolvedPhotoUrl,
       })
       .onConflictDoNothing({ target: users.id })
       .returning();

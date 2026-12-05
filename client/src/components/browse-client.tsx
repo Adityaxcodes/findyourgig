@@ -15,7 +15,13 @@ import {
   RefreshCw,
   Search,
   User,
+  X,
 } from 'lucide-react'
+import {
+  LocationAutocomplete,
+  type SelectedLocationValue,
+} from '@/components/location-autocomplete'
+import { reverseGeocodeLabel } from '@/lib/locations'
 import {
   browseGigsFromBackend,
   GIG_CATEGORIES,
@@ -57,9 +63,11 @@ export function BrowseClient() {
   const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState<string | null>(null)
   const [showManualModal, setShowManualModal] = useState(false)
-  const [manualLabel, setManualLabel] = useState('')
-  const [manualLat, setManualLat] = useState('')
-  const [manualLng, setManualLng] = useState('')
+  const [pendingLocation, setPendingLocation] = useState<SelectedLocationValue>({
+    label: '',
+    latitude: null,
+    longitude: null,
+  })
 
   // Search & filters
   const [searchText, setSearchText] = useState('')
@@ -93,7 +101,7 @@ export function BrowseClient() {
   const requestDeviceLocation = useCallback(() => {
     if (!navigator.geolocation) {
       setLocationError(
-        'Device geolocation is not available. Please select a city or enter coordinates manually.'
+        'Device geolocation is not available. Please search for a place or choose a city below.'
       )
       setShowManualModal(true)
       return
@@ -102,20 +110,35 @@ export function BrowseClient() {
     setLocationError(null)
     setLocating(true)
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6))
+        const lng = Number(pos.coords.longitude.toFixed(6))
+        let label = 'Current Location'
+        try {
+          const supabase = getSupabaseBrowserClient()
+          const {
+            data: { session },
+          } = await supabase.auth.getSession()
+          if (session) {
+            label = await reverseGeocodeLabel(session.access_token, lat, lng)
+          }
+        } catch {
+          // Keep 'Current Location' fallback
+        }
         const loc: SearchLocation = {
-          label: 'Current Location',
-          latitude: Number(pos.coords.latitude.toFixed(6)),
-          longitude: Number(pos.coords.longitude.toFixed(6)),
+          label,
+          latitude: lat,
+          longitude: lng,
         }
         setSearchLocation(loc)
         persistSessionSearch(loc, radius)
+        setShowManualModal(false)
         setPage(1)
         setLocating(false)
       },
       () => {
         setLocationError(
-          'Location permission denied or unavailable. Please choose a location manually.'
+          'Location permission denied or unavailable. Please search for a place or choose a city below.'
         )
         setShowManualModal(true)
         setLocating(false)
@@ -247,33 +270,40 @@ export function BrowseClient() {
     setPage(1)
   }
 
-  const handleManualLocationSubmit = (e: React.FormEvent) => {
+  const handleApplySelectedLocation = (e: React.FormEvent) => {
     e.preventDefault()
-    const lat = Number(manualLat)
-    const lng = Number(manualLng)
     if (
-      !manualLat.trim() ||
-      !manualLng.trim() ||
-      Number.isNaN(lat) ||
-      Number.isNaN(lng) ||
-      lat < -90 ||
-      lat > 90 ||
-      lng < -180 ||
-      lng > 180
+      !pendingLocation.label.trim() ||
+      pendingLocation.latitude === null ||
+      pendingLocation.longitude === null
     ) {
-      setLocationError('Please enter valid latitude (-90..90) and longitude (-180..180).')
+      setLocationError('Please select a valid place from the suggestions list.')
       return
     }
     const loc: SearchLocation = {
-      label: manualLabel.trim() || `${lat.toFixed(3)}, ${lng.toFixed(3)}`,
-      latitude: lat,
-      longitude: lng,
+      label: pendingLocation.label.trim(),
+      latitude: pendingLocation.latitude,
+      longitude: pendingLocation.longitude,
     }
     setLocationError(null)
     setSearchLocation(loc)
     persistSessionSearch(loc, radius)
     setShowManualModal(false)
     setPage(1)
+  }
+
+  const clearSelectedLocation = () => {
+    setSearchLocation(null)
+    setItems([])
+    setTotal(0)
+    setTotalPages(1)
+    setError(null)
+    try {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY)
+    } catch {
+      // ignore
+    }
+    setShowManualModal(true)
   }
 
   const hasActiveFilters = Boolean(
@@ -393,40 +423,23 @@ export function BrowseClient() {
                 </div>
               </div>
 
-              <form className="browse-manual-form" onSubmit={handleManualLocationSubmit}>
-                <span className="meta-label">Or enter custom coordinates</span>
-                <div className="gig-three-col">
-                  <div className="profile-input-wrap">
-                    <input
-                      type="text"
-                      value={manualLabel}
-                      onChange={(e) => setManualLabel(e.target.value)}
-                      placeholder="Locality label (e.g. Madhapur)"
-                    />
-                  </div>
-                  <div className="profile-input-wrap">
-                    <input
-                      type="number"
-                      step="any"
-                      value={manualLat}
-                      onChange={(e) => setManualLat(e.target.value)}
-                      placeholder="Latitude (e.g. 17.4483)"
-                      required
-                    />
-                  </div>
-                  <div className="profile-input-wrap">
-                    <input
-                      type="number"
-                      step="any"
-                      value={manualLng}
-                      onChange={(e) => setManualLng(e.target.value)}
-                      placeholder="Longitude (e.g. 78.3915)"
-                      required
-                    />
-                  </div>
-                </div>
+              <form className="browse-manual-form" onSubmit={handleApplySelectedLocation}>
+                <span className="meta-label">Or search for a locality or city</span>
+                <LocationAutocomplete
+                  value={pendingLocation}
+                  onChange={setPendingLocation}
+                  placeholder="Type a city or neighbourhood and pick a suggestion…"
+                  showDeviceButton={false}
+                />
                 <div className="my-gig-actions">
-                  <button type="submit" className="profile-save-btn">
+                  <button
+                    type="submit"
+                    className="profile-save-btn"
+                    disabled={
+                      pendingLocation.latitude === null ||
+                      pendingLocation.longitude === null
+                    }
+                  >
                     Apply Location
                   </button>
                   <button
@@ -438,6 +451,34 @@ export function BrowseClient() {
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {searchLocation && (
+            <div className="browse-active-location-bar" role="status">
+              <div className="browse-active-location-info">
+                <MapPin size={14} />
+                <span>
+                  Showing gigs within <strong>{radius} km</strong> of{' '}
+                  <strong>{searchLocation.label}</strong>
+                </span>
+              </div>
+              <div className="browse-active-location-actions">
+                <button
+                  type="button"
+                  className="otp-text-btn"
+                  onClick={() => setShowManualModal((v) => !v)}
+                >
+                  Change
+                </button>
+                <button
+                  type="button"
+                  className="otp-text-btn"
+                  onClick={clearSelectedLocation}
+                >
+                  <X size={12} /> Clear
+                </button>
+              </div>
             </div>
           )}
 

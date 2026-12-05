@@ -2,7 +2,8 @@ import type { Request, Response } from "express";
 import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { conversations, gigs, messages, users } from "../db/schema.js";
+import { conversations, gigs, messages, userBlocks, users } from "../db/schema.js";
+import { getBlockRelationship } from "./safetyController.js";
 
 const uuidSchema = z.string().uuid("Invalid UUID format.");
 
@@ -73,6 +74,8 @@ async function buildConversationSummary(
       lastMessageAt: conversations.lastMessageAt,
       gigTitle: gigs.title,
       gigStatus: gigs.status,
+      gigPaymentType: gigs.paymentType,
+      gigPaymentAmount: gigs.paymentAmount,
       gigExpiresAt: gigs.expiresAt,
       gigDeletedAt: gigs.deletedAt,
     })
@@ -127,14 +130,20 @@ async function buildConversationSummary(
       ? "DELETED"
       : resolveEffectiveGigStatus(conv.gigStatus, conv.gigExpiresAt);
 
+  const blockRel = await getBlockRelationship(currentUserId, otherUserId);
+
   return {
     id: conv.id,
     gigId: conv.gigId,
     gigTitle: conv.gigTitle,
     gigStatus: effectiveGigStatus,
+    gigPaymentType: conv.gigPaymentType,
+    gigPaymentAmount: conv.gigPaymentAmount,
     creatorId: conv.creatorId,
     workerId: conv.workerId,
     currentUserRole: isCreator ? ("creator" as const) : ("worker" as const),
+    isBlockedByMe: blockRel.isBlockedByA,
+    isBlockedEitherWay: blockRel.isBlockedEitherWay,
     otherParticipant: otherUser
       ? {
           id: otherUser.id,
@@ -245,7 +254,21 @@ export async function createOrGetConversation(
       return;
     }
 
-    // 4. Verify gig eligibility for NEW conversations using existing lifecycle rules
+    // 4. Verify neither user has blocked the other
+    const blockRel = await getBlockRelationship(workerId, gig.creatorId);
+    if (blockRel.isBlockedEitherWay) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: "USER_BLOCKED",
+          message:
+            "Unable to start conversation because one of the users has blocked the other.",
+        },
+      });
+      return;
+    }
+
+    // 5. Verify gig eligibility for NEW conversations using existing lifecycle rules
     const effectiveStatus = resolveEffectiveGigStatus(gig.status, gig.expiresAt);
     if (effectiveStatus !== "OPEN" && effectiveStatus !== "IN_PROGRESS") {
       res.status(400).json({
@@ -348,6 +371,8 @@ export async function listConversations(
         lastMessageAt: conversations.lastMessageAt,
         gigTitle: gigs.title,
         gigStatus: gigs.status,
+        gigPaymentType: gigs.paymentType,
+        gigPaymentAmount: gigs.paymentAmount,
         gigExpiresAt: gigs.expiresAt,
         gigDeletedAt: gigs.deletedAt,
       })
@@ -446,6 +471,21 @@ export async function listConversations(
       ])
     );
 
+    const blockRows = await db
+      .select({
+        blockerId: userBlocks.blockerId,
+        blockedId: userBlocks.blockedId,
+      })
+      .from(userBlocks)
+      .where(or(eq(userBlocks.blockerId, userId), eq(userBlocks.blockedId, userId)));
+
+    const blockedByMeSet = new Set(
+      blockRows.filter((b) => b.blockerId === userId).map((b) => b.blockedId)
+    );
+    const blockedMeSet = new Set(
+      blockRows.filter((b) => b.blockedId === userId).map((b) => b.blockerId)
+    );
+
     const result = rows.map((conv) => {
       const isCreator = conv.creatorId === userId;
       const otherId = isCreator ? conv.workerId : conv.creatorId;
@@ -454,15 +494,21 @@ export async function listConversations(
         conv.gigDeletedAt !== null
           ? "DELETED"
           : resolveEffectiveGigStatus(conv.gigStatus, conv.gigExpiresAt);
+      const isBlockedByMe = blockedByMeSet.has(otherId);
+      const isBlockedEitherWay = isBlockedByMe || blockedMeSet.has(otherId);
 
       return {
         id: conv.id,
         gigId: conv.gigId,
         gigTitle: conv.gigTitle,
         gigStatus: effectiveGigStatus,
+        gigPaymentType: conv.gigPaymentType,
+        gigPaymentAmount: conv.gigPaymentAmount,
         creatorId: conv.creatorId,
         workerId: conv.workerId,
         currentUserRole: isCreator ? ("creator" as const) : ("worker" as const),
+        isBlockedByMe,
+        isBlockedEitherWay,
         otherParticipant: other
           ? {
               id: other.id,
@@ -776,6 +822,19 @@ export async function sendMessage(req: Request, res: Response): Promise<void> {
         error: {
           code: "FORBIDDEN",
           message: "You are not a participant in this conversation.",
+        },
+      });
+      return;
+    }
+
+    const blockRel = await getBlockRelationship(conv.creatorId, conv.workerId);
+    if (blockRel.isBlockedEitherWay) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: "USER_BLOCKED",
+          message:
+            "Messaging is unavailable because one of the participants has blocked the other.",
         },
       });
       return;

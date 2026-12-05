@@ -103,6 +103,10 @@ export interface GigRecord {
   expiresAt: string
   status: GigStatus
   isListed?: boolean
+  workerId?: string | null
+  ownerConfirmedAt?: string | null
+  workerConfirmedAt?: string | null
+  completionRequestedBy?: string | null
   completedAt?: string | null
   createdAt: string
   updatedAt: string
@@ -420,11 +424,154 @@ export interface GigDetailsRecord {
   createdAt: string
   updatedAt: string
   isOwnGig: boolean
+  isAssignedWorker?: boolean
+  workerId?: string | null
+  ownerConfirmedAt?: string | null
+  workerConfirmedAt?: string | null
+  completionRequestedBy?: string | null
+  myApplication?: {
+    id: string
+    status: string
+    createdAt: string
+  } | null
   creator: {
+    id?: string
     name: string
     profilePhotoUrl: string | null
     phone: string | null
   }
+}
+
+export interface GigApplicationItem {
+  id: string
+  gigId: string
+  workerId: string
+  note: string | null
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'WITHDRAWN'
+  createdAt: string
+  updatedAt: string
+  worker: {
+    id: string
+    fullName: string
+    profilePhotoUrl: string | null
+  }
+}
+
+export interface AssignedGigItem {
+  applicationId: string
+  applicationStatus: string
+  note: string | null
+  appliedAt: string
+  gig: {
+    id: string
+    title: string
+    category: GigCategory
+    customCategory: string | null
+    locationName: string
+    workDate: string
+    startTime: string
+    duration: string
+    durationUnit: DurationUnit
+    paymentType: PaymentType
+    paymentAmount: string | null
+    status: GigStatus
+    creatorId: string
+    workerId: string | null
+    ownerConfirmedAt: string | null
+    workerConfirmedAt: string | null
+    completedAt: string | null
+    owner: {
+      id: string
+      fullName: string
+      profilePhotoUrl: string | null
+    }
+  }
+}
+
+export async function applyToGigOnBackend(
+  accessToken: string,
+  gigId: string,
+  note?: string
+): Promise<{ id: string; status: string; createdAt: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/gigs/${gigId}/apply`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(note?.trim() ? { note: note.trim() } : {}),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error?.message || 'Failed to apply to gig.')
+  }
+  return data.data
+}
+
+export async function fetchGigApplicationsFromBackend(
+  accessToken: string,
+  gigId: string
+): Promise<GigApplicationItem[]> {
+  const res = await fetch(`${API_BASE_URL}/api/gigs/${gigId}/applications`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error?.message || 'Failed to load applicants.')
+  }
+  return (data.data ?? []) as GigApplicationItem[]
+}
+
+export async function acceptGigApplicationOnBackend(
+  accessToken: string,
+  gigId: string,
+  applicationId: string
+): Promise<GigRecord> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/gigs/${gigId}/applications/${applicationId}/accept`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  )
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error?.message || 'Failed to accept applicant.')
+  }
+  return data.data.gig as GigRecord
+}
+
+export async function confirmGigCompletionOnBackend(
+  accessToken: string,
+  gigId: string
+): Promise<{ gig: GigRecord; message: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/gigs/${gigId}/confirm-completion`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error?.message || 'Failed to confirm completion.')
+  }
+  return {
+    gig: data.data as GigRecord,
+    message: data.message || 'Completion confirmation recorded.',
+  }
+}
+
+export async function fetchMyAssignedGigs(
+  accessToken: string
+): Promise<AssignedGigItem[]> {
+  const res = await fetch(`${API_BASE_URL}/api/gigs/assigned/mine`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data?.success) {
+    throw new Error(data?.error?.message || 'Failed to load your assigned gigs.')
+  }
+  return (data.data ?? []) as AssignedGigItem[]
 }
 
 export async function fetchGigDetailsFromBackend(

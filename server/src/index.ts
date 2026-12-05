@@ -5,6 +5,9 @@ import authRouter from "./routes/auth.js";
 import usersRouter from "./routes/users.js";
 import gigsRouter from "./routes/gigs.js";
 import conversationsRouter from "./routes/conversations.js";
+import locationsRouter from "./routes/locations.js";
+import reviewsRouter from "./routes/reviews.js";
+import safetyRouter from "./routes/safety.js";
 import { expirePastGigs } from "./controllers/gigsController.js";
 
 const app = express();
@@ -39,6 +42,15 @@ app.use("/api/gigs", gigsRouter);
 
 // Conversation & chat routes
 app.use("/api/conversations", conversationsRouter);
+
+// Location autocomplete & reverse-geocode routes
+app.use("/api/locations", locationsRouter);
+
+// Mutual ratings & reviews routes
+app.use("/api/reviews", reviewsRouter);
+
+// Basic safety (block & report) routes
+app.use("/api/safety", safetyRouter);
 
 // 404 handler
 app.use((_req, res) => {

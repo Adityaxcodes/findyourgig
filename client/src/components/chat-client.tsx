@@ -27,6 +27,7 @@ import {
   type ConversationSummary,
 } from '@/lib/chat'
 import { GIG_STATUS_LABELS, type GigStatus } from '@/lib/gigs'
+import { SafetyActions } from '@/components/safety-actions'
 import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 
 const MAX_MESSAGE_LENGTH = 2000
@@ -825,18 +826,32 @@ export function ChatClient() {
                           )}
                         </div>
                         <div className="chat-thread-meta">
-                          <strong>{activeConversation.otherParticipant.fullName}</strong>
+                          <Link
+                            href={`/users/${activeConversation.otherParticipant.id}`}
+                            className="chat-gig-link"
+                          >
+                            <strong>{activeConversation.otherParticipant.fullName}</strong>
+                          </Link>
                           <div className="chat-thread-gig-meta">
                             <span>{activeConversation.gigTitle}</span>
-                            {activeConversation.gigStatus !== 'DELETED' && (
-                              <Link
-                                href={`/gigs/${activeConversation.gigId}`}
-                                className="chat-gig-link"
-                              >
-                                <span>View Gig</span>
-                                <ExternalLink size={12} />
-                              </Link>
+                            {activeConversation.gigPaymentType && (
+                              <span>
+                                •{' '}
+                                {activeConversation.gigPaymentType === 'NEGOTIABLE'
+                                  ? 'Negotiable'
+                                  : `₹${Number(activeConversation.gigPaymentAmount || 0).toLocaleString('en-IN')}`}
+                              </span>
                             )}
+                            {activeConversation.gigStatus !== 'DELETED' &&
+                              activeConversation.gigStatus !== 'REMOVED' && (
+                                <Link
+                                  href={`/gigs/${activeConversation.gigId}`}
+                                  className="chat-gig-link"
+                                >
+                                  <span>View Gig</span>
+                                  <ExternalLink size={12} />
+                                </Link>
+                              )}
                             <span
                               className={`gig-status-pill is-${String(activeConversation.gigStatus)
                                 .toLowerCase()
@@ -846,18 +861,52 @@ export function ChatClient() {
                                 activeConversation.gigStatus as GigStatus
                               ] || activeConversation.gigStatus}
                             </span>
+                            {(activeConversation.gigStatus === 'DELETED' ||
+                              activeConversation.gigStatus === 'REMOVED' ||
+                              activeConversation.gigStatus === 'CLOSED' ||
+                              activeConversation.gigStatus === 'EXPIRED') && (
+                              <span className="profile-hint">
+                                (Listing no longer active)
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
                     )}
                   </div>
 
-                  {realtimeStatus === 'reconnecting' && (
-                    <div className="chat-realtime-status" role="status">
-                      <WifiOff size={13} />
-                      <span>Reconnecting…</span>
-                    </div>
-                  )}
+                  <div className="chat-thread-header-right">
+                    {activeConversation && (
+                      <SafetyActions
+                        targetUserId={activeConversation.otherParticipant.id}
+                        gigId={activeConversation.gigId}
+                        conversationId={activeConversation.id}
+                        initialBlockedByMe={activeConversation.isBlockedByMe}
+                        onBlockChange={(blockedByMe) => {
+                          setConversations((prev) =>
+                            prev.map((c) =>
+                              c.id === activeConversation.id
+                                ? {
+                                    ...c,
+                                    isBlockedByMe: blockedByMe,
+                                    isBlockedEitherWay: blockedByMe,
+                                  }
+                                : c
+                            )
+                          )
+                          if (!blockedByMe) {
+                            void loadInbox(true)
+                          }
+                        }}
+                      />
+                    )}
+                    {realtimeStatus === 'reconnecting' && (
+                      <div className="chat-realtime-status" role="status">
+                        <WifiOff size={13} />
+                        <span>Reconnecting…</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Message History */}
@@ -955,7 +1004,14 @@ export function ChatClient() {
                 </div>
 
                 {/* Composer */}
-                <form className="chat-composer" onSubmit={(e) => void handleSend(e)}>
+                {activeConversation?.isBlockedEitherWay ? (
+                  <div className="chat-blocked-banner" role="status">
+                    {activeConversation.isBlockedByMe
+                      ? 'You blocked this user. Unblock them above to resume messaging.'
+                      : 'Messaging is unavailable because this user has blocked you.'}
+                  </div>
+                ) : (
+                  <form className="chat-composer" onSubmit={(e) => void handleSend(e)}>
                   <div className="chat-composer-input-wrap">
                     <textarea
                       value={draft}
@@ -988,6 +1044,7 @@ export function ChatClient() {
                     <span>Send</span>
                   </button>
                 </form>
+                )}
               </>
             )}
           </div>

@@ -3,6 +3,7 @@ import { getSupabaseBrowserClient } from './supabase/client'
 export interface UserProfile {
   id: string
   fullName: string
+  bio?: string | null
   phone: string | null
   locationName?: string | null
   latitude?: number | null
@@ -14,10 +15,62 @@ export interface UserProfile {
 
 export interface UpdateUserProfilePayload {
   fullName?: string
+  bio?: string | null
   locationName?: string | null
   latitude?: number | null
   longitude?: number | null
   profilePhotoUrl?: string | null
+}
+
+export interface PublicProfileGigItem {
+  id: string
+  title: string
+  category: string
+  customCategory: string | null
+  locationName: string
+  workDate: string
+  paymentType: string
+  paymentAmount: string | null
+  status?: string
+  completedAt?: string | null
+  createdAt?: string
+}
+
+export interface PublicProfileReviewItem {
+  id: string
+  rating: number
+  comment: string | null
+  createdAt: string
+  gig: {
+    id: string
+    title: string
+  }
+  reviewer: {
+    id: string
+    fullName: string
+    profilePhotoUrl: string | null
+  }
+}
+
+export interface PublicUserProfileResponse {
+  profile: {
+    id: string
+    fullName: string
+    bio: string | null
+    locationName: string | null
+    profilePhotoUrl: string | null
+    memberSince: string
+    isOwnProfile: boolean
+  }
+  stats: {
+    workerCompletedCount: number
+    ownerListedCount: number
+    averageRating: number | null
+    reviewCount: number
+  }
+  workerCompletedGigs: PublicProfileGigItem[]
+  ownerListedGigs: PublicProfileGigItem[]
+  reviews?: PublicProfileReviewItem[]
 }
 
 /**
@@ -73,9 +126,25 @@ export function formatE164Phone(countryCode: string, rawPhone: string): string |
 }
 
 /**
+ * Validates and normalizes an email address for passwordless Email OTP.
+ * Returns null if invalid.
+ */
+export function normalizeEmail(rawEmail: string): string | null {
+  if (!rawEmail || typeof rawEmail !== 'string') return null
+  const trimmed = rawEmail.trim().toLowerCase()
+  if (!trimmed || trimmed.length > 254) return null
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+  return emailRegex.test(trimmed) ? trimmed : null
+}
+
+/**
  * Maps Supabase Auth errors to clear, user-friendly messages.
  */
-export function mapAuthError(error: unknown, mode: 'signup' | 'login' | 'otp'): {
+export function mapAuthError(
+  error: unknown,
+  mode: 'signup' | 'login' | 'otp',
+  channel: 'phone' | 'email' = 'phone'
+): {
   message: string
   isUnregistered?: boolean
 } {
@@ -90,8 +159,30 @@ export function mapAuthError(error: unknown, mode: 'signup' | 'login' | 'otp'): 
 
   if (mode === 'login' && (lower.includes('signups not allowed') || lower.includes('user not found'))) {
     return {
-      message: 'No account found with this phone number. Please sign up first.',
+      message:
+        channel === 'email'
+          ? 'No account found with this email address. Please sign up first.'
+          : 'No account found with this phone number. Please sign up first.',
       isUnregistered: true,
+    }
+  }
+
+  if (lower.includes('unable to validate email') || lower.includes('invalid email')) {
+    return {
+      message: 'Please enter a valid email address.',
+    }
+  }
+
+  if (lower.includes('email rate limit') || lower.includes('over_email_send_rate_limit')) {
+    return {
+      message: 'Too many verification emails sent. Please wait a minute and try again.',
+    }
+  }
+
+  if (lower.includes('error sending') || lower.includes('smtp')) {
+    return {
+      message:
+        'Unable to send verification email right now. Please check your Supabase Email/SMTP settings or try again shortly.',
     }
   }
 
@@ -131,12 +222,35 @@ export function mapAuthError(error: unknown, mode: 'signup' | 'login' | 'otp'): 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5001'
 
 /**
- * Syncs or creates the user's PostgreSQL profile via the Express backend.
+ * Initiates Supabase Google OAuth PKCE flow, preserving an optional safe post-login redirect path.
  */
-export async function syncProfileWithBackend(
+export async function signInWithGoogle(redirectedFrom?: string | null): Promise<void> {
+  const supabase = getSupabaseBrowserClient()
+  const callbackUrl = new URL('/auth/callback', window.location.origin)
+  if (redirectedFrom && redirectedFrom.startsWith('/') && !redirectedFrom.startsWith('//')) {
+    callbackUrl.searchParams.set('next', redirectedFrom)
+  }
+
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo: callbackUrl.toString(),
+    },
+  })
+
+  if (error) {
+    throw new Error(error.message || 'Unable to start Google sign-in.')
+  }
+}
+
+/**
+ * Syncs or creates the user's PostgreSQL profile via the Express backend
+ * and reports whether this was a newly created user.
+ */
+export async function syncProfileWithStatus(
   accessToken: string,
   fullName?: string
-): Promise<UserProfile> {
+): Promise<{ user: UserProfile; isNewUser: boolean }> {
   const res = await fetch(`${API_BASE_URL}/api/auth/profile`, {
     method: 'POST',
     headers: {
@@ -151,7 +265,21 @@ export async function syncProfileWithBackend(
     throw new Error(data?.error || 'Failed to sync your profile with the server.')
   }
 
-  return data.user as UserProfile
+  return {
+    user: data.user as UserProfile,
+    isNewUser: Boolean(data.isNewUser),
+  }
+}
+
+/**
+ * Syncs or creates the user's PostgreSQL profile via the Express backend.
+ */
+export async function syncProfileWithBackend(
+  accessToken: string,
+  fullName?: string
+): Promise<UserProfile> {
+  const { user } = await syncProfileWithStatus(accessToken, fullName)
+  return user
 }
 
 /**
@@ -222,6 +350,26 @@ export async function updateUserProfileOnBackend(
   }
 
   return data.user as UserProfile
+}
+
+export async function fetchPublicUserProfile(
+  accessToken: string,
+  userId: string
+): Promise<PublicUserProfileResponse | null> {
+  const res = await fetch(`${API_BASE_URL}/api/users/${userId}`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+    cache: 'no-store',
+  })
+
+  if (res.status === 404) return null
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data?.success || !data?.data) {
+    throw new Error(data?.error || 'Failed to load user profile.')
+  }
+  return data.data as PublicUserProfileResponse
 }
 
 const ALLOWED_PHOTO_TYPES = new Set([

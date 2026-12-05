@@ -17,6 +17,8 @@ import {
   User,
 } from 'lucide-react'
 import {
+  applyToGigOnBackend,
+  confirmGigCompletionOnBackend,
   fetchGigDetailsFromBackend,
   GIG_CATEGORY_LABELS,
   GIG_STATUS_LABELS,
@@ -25,6 +27,7 @@ import {
   type GigStatus,
 } from '@/lib/gigs'
 import { createOrGetConversation } from '@/lib/chat'
+import { RatingForm } from '@/components/rating-form'
 import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 
 export function GigDetailsClient() {
@@ -39,6 +42,10 @@ export function GigDetailsClient() {
   const [copied, setCopied] = useState(false)
   const [startingChat, setStartingChat] = useState(false)
   const [chatError, setChatError] = useState<string | null>(null)
+  const [applying, setApplying] = useState(false)
+  const [applyNote, setApplyNote] = useState('')
+  const [confirmingCompletion, setConfirmingCompletion] = useState(false)
+  const [lifecycleMessage, setLifecycleMessage] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -113,6 +120,72 @@ export function GigDetailsClient() {
         err instanceof Error ? err.message : 'Unable to start conversation.'
       )
       setStartingChat(false)
+    }
+  }
+
+  const handleApplyToGig = async () => {
+    if (!gig || applying) return
+    setApplying(true)
+    setChatError(null)
+    setLifecycleMessage(null)
+
+    try {
+      const supabase = getSupabaseBrowserClient()
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
+      if (!session) {
+        router.replace(`/login?redirectedFrom=/gigs/${gig.id}`)
+        return
+      }
+
+      const app = await applyToGigOnBackend(session.access_token, gig.id, applyNote)
+      setGig((prev) => (prev ? { ...prev, myApplication: app } : prev))
+      setApplyNote('')
+      setLifecycleMessage('Application submitted! The gig owner can now review and accept it.')
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : 'Failed to apply to gig.')
+    } finally {
+      setApplying(false)
+    }
+  }
+
+  const handleConfirmCompletion = async () => {
+    if (!gig || confirmingCompletion) return
+    setConfirmingCompletion(true)
+    setChatError(null)
+    setLifecycleMessage(null)
+
+    try {
+      const supabase = getSupabaseBrowserClient()
+      const {
+        data: { session },
+      } = await supabase.auth.getSession()
+      if (!session) {
+        router.replace(`/login?redirectedFrom=/gigs/${gig.id}`)
+        return
+      }
+
+      const { gig: updated, message } = await confirmGigCompletionOnBackend(
+        session.access_token,
+        gig.id
+      )
+      setGig((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: updated.status,
+              ownerConfirmedAt: updated.ownerConfirmedAt ?? null,
+              workerConfirmedAt: updated.workerConfirmedAt ?? null,
+              completedAt: updated.completedAt ?? null,
+            }
+          : prev
+      )
+      setLifecycleMessage(message)
+    } catch (err) {
+      setChatError(err instanceof Error ? err.message : 'Failed to confirm completion.')
+    } finally {
+      setConfirmingCompletion(false)
     }
   }
 
@@ -307,7 +380,13 @@ export function GigDetailsClient() {
                   </div>
                   <div>
                     <span className="meta-label">Posted by</span>
-                    <strong>{gig.creator.name}</strong>
+                    {gig.creator.id ? (
+                      <Link href={`/users/${gig.creator.id}`} className="chat-gig-link">
+                        <strong>{gig.creator.name}</strong>
+                      </Link>
+                    ) : (
+                      <strong>{gig.creator.name}</strong>
+                    )}
                   </div>
                 </div>
 
@@ -363,6 +442,61 @@ export function GigDetailsClient() {
                         {chatError}
                       </p>
                     )}
+                    {lifecycleMessage && (
+                      <p className="auth-info" style={{ marginTop: 10 }}>
+                        {lifecycleMessage}
+                      </p>
+                    )}
+
+                    {/* Worker Application / Completion Confirmation */}
+                    {gig.status === 'OPEN' && (
+                      <div className="gig-apply-box">
+                        {gig.myApplication ? (
+                          <span className="gig-status-pill is-open">
+                            Application: {gig.myApplication.status}
+                          </span>
+                        ) : (
+                          <div className="gig-apply-row">
+                            <input
+                              type="text"
+                              className="gig-apply-note"
+                              value={applyNote}
+                              onChange={(e) => setApplyNote(e.target.value)}
+                              placeholder="Optional short note to owner…"
+                              maxLength={500}
+                              disabled={applying}
+                            />
+                            <button
+                              type="button"
+                              className="profile-secondary-btn"
+                              onClick={() => void handleApplyToGig()}
+                              disabled={applying}
+                            >
+                              {applying ? 'Applying…' : 'Apply for Gig'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {gig.status === 'IN_PROGRESS' && gig.isAssignedWorker && (
+                      <div className="gig-apply-box">
+                        {gig.workerConfirmedAt ? (
+                          <span className="profile-hint">
+                            You confirmed completion. Waiting for owner confirmation.
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="profile-save-btn gig-chat-btn"
+                            onClick={() => void handleConfirmCompletion()}
+                            disabled={confirmingCompletion}
+                          >
+                            {confirmingCompletion ? 'Confirming…' : 'Confirm Completion'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <span className="profile-hint">
@@ -370,6 +504,13 @@ export function GigDetailsClient() {
                   </span>
                 )}
               </div>
+
+              {gig.status === 'COMPLETED' && (gig.isOwnGig || gig.isAssignedWorker) && (
+                <RatingForm
+                  gigId={gig.id}
+                  recipientLabel={gig.isOwnGig ? 'Worker' : gig.creator.name}
+                />
+              )}
             </article>
           ) : null}
         </div>

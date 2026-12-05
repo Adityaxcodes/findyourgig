@@ -25,9 +25,13 @@ export interface ConversationSummary {
   gigId: string
   gigTitle: string
   gigStatus: GigStatus | string
+  gigPaymentType?: string
+  gigPaymentAmount?: string | null
   creatorId: string
   workerId: string
   currentUserRole: 'creator' | 'worker'
+  isBlockedByMe?: boolean
+  isBlockedEitherWay?: boolean
   otherParticipant: ChatParticipant
   lastMessage: {
     id: string

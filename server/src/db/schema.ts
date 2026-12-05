@@ -9,6 +9,7 @@ import {
   date,
   time,
   index,
+  integer,
   uniqueIndex,
   check,
   customType,
@@ -25,7 +26,8 @@ const geographyPoint = customType<{ data: string; driverData: string }>({
 export const users = pgTable("users", {
   id: uuid("id").primaryKey(),
   fullName: text("full_name").notNull(),
-  phone: text("phone").notNull().unique(),
+  phone: text("phone").unique(),
+  bio: text("bio"),
   locationName: text("location_name"),
   latitude: doublePrecision("latitude"),
   longitude: doublePrecision("longitude"),
@@ -63,6 +65,12 @@ export const gigs = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     status: varchar("status", { length: 20 }).notNull(),
     isListed: boolean("is_listed").notNull().default(true),
+    workerId: uuid("worker_id").references(() => users.id, { onDelete: "set null" }),
+    ownerConfirmedAt: timestamp("owner_confirmed_at", { withTimezone: true }),
+    workerConfirmedAt: timestamp("worker_confirmed_at", { withTimezone: true }),
+    completionRequestedBy: uuid("completion_requested_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -74,6 +82,32 @@ export const gigs = pgTable(
     workDateIdx: index("gigs_work_date_idx").on(table.workDate),
     expiresAtIdx: index("gigs_expires_at_idx").on(table.expiresAt),
     isListedStatusIdx: index("gigs_is_listed_status_idx").on(table.isListed, table.status),
+    workerIdIdx: index("gigs_worker_id_idx").on(table.workerId),
+  })
+);
+
+export const gigApplications = pgTable(
+  "gig_applications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    gigId: uuid("gig_id")
+      .notNull()
+      .references(() => gigs.id, { onDelete: "cascade" }),
+    workerId: uuid("worker_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    note: text("note"),
+    status: varchar("status", { length: 20 }).notNull().default("PENDING"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    gigWorkerUidx: uniqueIndex("gig_applications_gig_worker_uidx").on(
+      table.gigId,
+      table.workerId
+    ),
+    gigIdIdx: index("gig_applications_gig_id_idx").on(table.gigId),
+    workerIdIdx: index("gig_applications_worker_id_idx").on(table.workerId),
   })
 );
 
@@ -142,10 +176,107 @@ export const messages = pgTable(
   })
 );
 
+export const reviews = pgTable(
+  "reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    gigId: uuid("gig_id")
+      .notNull()
+      .references(() => gigs.id, { onDelete: "cascade" }),
+    reviewerId: uuid("reviewer_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    revieweeId: uuid("reviewee_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    rating: integer("rating").notNull(),
+    comment: text("comment"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    gigReviewerUidx: uniqueIndex("reviews_gig_reviewer_uidx").on(
+      table.gigId,
+      table.reviewerId
+    ),
+    revieweeIdIdx: index("reviews_reviewee_id_idx").on(table.revieweeId),
+    ratingRangeCheck: check(
+      "reviews_rating_range",
+      sql`${table.rating} >= 1 AND ${table.rating} <= 5`
+    ),
+    reviewerNotRevieweeCheck: check(
+      "reviews_reviewer_not_reviewee",
+      sql`${table.reviewerId} <> ${table.revieweeId}`
+    ),
+  })
+);
+
+export const userBlocks = pgTable(
+  "user_blocks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    blockerId: uuid("blocker_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blockedId: uuid("blocked_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    blockerBlockedUidx: uniqueIndex("user_blocks_blocker_blocked_uidx").on(
+      table.blockerId,
+      table.blockedId
+    ),
+    blockerIdIdx: index("user_blocks_blocker_id_idx").on(table.blockerId),
+    blockedIdIdx: index("user_blocks_blocked_id_idx").on(table.blockedId),
+    noSelfBlockCheck: check(
+      "user_blocks_no_self_block",
+      sql`${table.blockerId} <> ${table.blockedId}`
+    ),
+  })
+);
+
+export const userReports = pgTable(
+  "user_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    reporterId: uuid("reporter_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reportedUserId: uuid("reported_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    gigId: uuid("gig_id").references(() => gigs.id, { onDelete: "set null" }),
+    conversationId: uuid("conversation_id").references(() => conversations.id, {
+      onDelete: "set null",
+    }),
+    reason: varchar("reason", { length: 40 }).notNull(),
+    description: text("description"),
+    status: varchar("status", { length: 20 }).notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    reporterIdIdx: index("user_reports_reporter_id_idx").on(table.reporterId),
+    reportedUserIdIdx: index("user_reports_reported_user_id_idx").on(
+      table.reportedUserId
+    ),
+    noSelfReportCheck: check(
+      "user_reports_no_self_report",
+      sql`${table.reporterId} <> ${table.reportedUserId}`
+    ),
+  })
+);
+
 export type UserProfile = typeof users.$inferSelect;
 export type NewUserProfile = typeof users.$inferInsert;
 export type Gig = typeof gigs.$inferSelect;
 export type NewGig = typeof gigs.$inferInsert;
+export type GigApplication = typeof gigApplications.$inferSelect;
+export type NewGigApplication = typeof gigApplications.$inferInsert;
+export type Review = typeof reviews.$inferSelect;
+export type NewReview = typeof reviews.$inferInsert;
+export type UserBlock = typeof userBlocks.$inferSelect;
+export type UserReport = typeof userReports.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
 export type NewConversation = typeof conversations.$inferInsert;
 export type Message = typeof messages.$inferSelect;

@@ -4,7 +4,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Loader2, RefreshCw } from 'lucide-react'
 
 interface OtpVerificationProps {
-  phone: string
+  target: string
+  channel?: 'phone' | 'email'
   variant: 'signup' | 'login'
   isVerifying: boolean
   isResending: boolean
@@ -18,7 +19,8 @@ interface OtpVerificationProps {
 const RESEND_COOLDOWN_SECONDS = 60
 
 export function OtpVerification({
-  phone,
+  target,
+  channel = 'phone',
   variant,
   isVerifying,
   isResending,
@@ -54,12 +56,14 @@ export function OtpVerification({
 
   return (
     <form className="otp-form" onSubmit={handleSubmit} noValidate>
-      <div className="form-kicker">VERIFY YOUR NUMBER</div>
+      <div className="form-kicker">
+        {channel === 'email' ? 'VERIFY YOUR EMAIL' : 'VERIFY YOUR NUMBER'}
+      </div>
       <h2 id="otp-heading">
         Enter the code<span>.</span>
       </h2>
       <p className={variant === 'signup' ? 'form-intro' : 'form-description'}>
-        We sent a 6-digit verification code to <strong>{phone}</strong>.
+        We sent a 6-digit verification code to <strong>{target}</strong>.
       </p>
 
       <div className={variant === 'signup' ? 'signup-fields' : 'login-fields'}>
@@ -169,7 +173,7 @@ export function OtpVerification({
           onClick={onBack}
           disabled={isVerifying}
         >
-          <ArrowLeft size={12} /> Change number
+          <ArrowLeft size={12} /> {channel === 'email' ? 'Change email' : 'Change number'}
         </button>
       </div>
     </form>

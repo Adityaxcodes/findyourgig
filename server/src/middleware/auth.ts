@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from "../config/supabase.js";
 export interface AuthenticatedUser {
   id: string;
   phone: string | null;
+  email: string | null;
   userMetadata: Record<string, unknown>;
 }
 
@@ -54,6 +55,7 @@ export async function requireAuth(
     req.user = {
       id: data.user.id,
       phone: data.user.phone ?? null,
+      email: data.user.email ?? null,
       userMetadata: data.user.user_metadata ?? {},
     };
 

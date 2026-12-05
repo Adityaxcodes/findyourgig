@@ -15,12 +15,16 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  Users,
 } from 'lucide-react'
 import {
+  acceptGigApplicationOnBackend,
   closeGigOnBackend,
-  completeGigOnBackend,
+  confirmGigCompletionOnBackend,
   deleteGigOnBackend,
   DURATION_UNITS,
+  fetchGigApplicationsFromBackend,
+  fetchMyAssignedGigs,
   fetchMyGigs,
   GIG_CATEGORIES,
   GIG_CATEGORY_LABELS,
@@ -31,7 +35,9 @@ import {
   removeGigOnBackend,
   updateGigOnBackend,
   updateGigStatusOnBackend,
+  type AssignedGigItem,
   type DurationUnit,
+  type GigApplicationItem,
   type GigCategory,
   type GigRecord,
   type GigStatus,
@@ -41,7 +47,7 @@ import {
 } from '@/lib/gigs'
 import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 
-type GigTab = 'ACTIVE' | 'CLOSED' | 'EXPIRED' | 'ARCHIVED'
+type GigTab = 'ACTIVE' | 'CLOSED' | 'EXPIRED' | 'ARCHIVED' | 'WORK'
 
 function getLocalTodayDate(): string {
   const now = new Date()
@@ -55,8 +61,12 @@ export function MyGigsClient() {
   const router = useRouter()
 
   const [gigs, setGigs] = useState<GigRecord[]>([])
+  const [assignedGigs, setAssignedGigs] = useState<AssignedGigItem[]>([])
   const [activeTab, setActiveTab] = useState<GigTab>('ACTIVE')
   const [loading, setLoading] = useState(true)
+  const [applicationsByGig, setApplicationsByGig] = useState<Record<string, GigApplicationItem[]>>({})
+  const [openAppsGigId, setOpenAppsGigId] = useState<string | null>(null)
+  const [loadingAppsGigId, setLoadingAppsGigId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [minDate, setMinDate] = useState('')
@@ -103,9 +113,13 @@ export function MyGigsClient() {
           return
         }
 
-        const list = await fetchMyGigs(session.access_token)
+        const [list, assigned] = await Promise.all([
+          fetchMyGigs(session.access_token),
+          fetchMyAssignedGigs(session.access_token).catch(() => [] as AssignedGigItem[]),
+        ])
         if (!active) return
         setGigs(list)
+        setAssignedGigs(assigned)
         setMinDate(getLocalTodayDate())
         setNowIso(new Date().toISOString())
       } catch (err) {
@@ -249,11 +263,89 @@ export function MyGigsClient() {
     try {
       const token = await getToken()
       if (!token) return
-      const updated = await completeGigOnBackend(token, gig.id)
+      const { gig: updated, message } = await confirmGigCompletionOnBackend(token, gig.id)
       setGigs((prev) => prev.map((g) => (g.id === updated.id ? updated : g)))
-      setStatusMessage(`Completed "${updated.title}".`) 
+      setStatusMessage(message)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to complete gig.')
+      setError(err instanceof Error ? err.message : 'Failed to confirm completion.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleToggleApplicants = async (gigId: string) => {
+    if (openAppsGigId === gigId) {
+      setOpenAppsGigId(null)
+      return
+    }
+    setOpenAppsGigId(gigId)
+    setLoadingAppsGigId(gigId)
+    try {
+      const token = await getToken()
+      if (!token) return
+      const apps = await fetchGigApplicationsFromBackend(token, gigId)
+      setApplicationsByGig((prev) => ({ ...prev, [gigId]: apps }))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load applicants.')
+    } finally {
+      setLoadingAppsGigId(null)
+    }
+  }
+
+  const handleAcceptApplicant = async (gigId: string, applicationId: string) => {
+    setError(null)
+    setStatusMessage(null)
+    setBusyId(gigId)
+    try {
+      const token = await getToken()
+      if (!token) return
+      const updatedGig = await acceptGigApplicationOnBackend(token, gigId, applicationId)
+      setGigs((prev) => prev.map((g) => (g.id === updatedGig.id ? updatedGig : g)))
+      setApplicationsByGig((prev) => ({
+        ...prev,
+        [gigId]: (prev[gigId] ?? []).map((a) =>
+          a.id === applicationId
+            ? { ...a, status: 'ACCEPTED' }
+            : a.status === 'PENDING'
+              ? { ...a, status: 'DECLINED' }
+              : a
+        ),
+      }))
+      setStatusMessage(`Worker accepted! "${updatedGig.title}" is now In Progress.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to accept applicant.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleWorkerConfirmCompletion = async (gigId: string) => {
+    setError(null)
+    setStatusMessage(null)
+    setBusyId(gigId)
+    try {
+      const token = await getToken()
+      if (!token) return
+      const { gig: updated, message } = await confirmGigCompletionOnBackend(token, gigId)
+      setAssignedGigs((prev) =>
+        prev.map((item) =>
+          item.gig.id === gigId
+            ? {
+                ...item,
+                gig: {
+                  ...item.gig,
+                  status: updated.status,
+                  ownerConfirmedAt: updated.ownerConfirmedAt ?? null,
+                  workerConfirmedAt: updated.workerConfirmedAt ?? null,
+                  completedAt: updated.completedAt ?? null,
+                },
+              }
+            : item
+        )
+      )
+      setStatusMessage(message)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to confirm completion.')
     } finally {
       setBusyId(null)
     }
@@ -442,6 +534,15 @@ export function MyGigsClient() {
                 onClick={() => setActiveTab('ARCHIVED')}
               >
                 Archived ({archivedCount})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'WORK'}
+                className={`my-gigs-tab ${activeTab === 'WORK' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('WORK')}
+              >
+                My Work ({assignedGigs.length})
               </button>
             </div>
           </div>
@@ -690,6 +791,91 @@ export function MyGigsClient() {
 
           {loading ? (
             <p className="dashboard-loading">Loading your gigs…</p>
+          ) : activeTab === 'WORK' ? (
+            assignedGigs.length === 0 ? (
+              <div className="my-gigs-empty">
+                <p>You have not applied to or been assigned any gigs yet.</p>
+                <Link href="/browse" className="profile-secondary-btn">
+                  <span>Browse Gigs</span>
+                </Link>
+              </div>
+            ) : (
+              <div className="my-gigs-list">
+                {assignedGigs.map((item) => {
+                  const g = item.gig
+                  const isBusy = busyId === g.id
+                  const canConfirm =
+                    g.status === 'IN_PROGRESS' && !g.workerConfirmedAt
+                  return (
+                    <article key={item.applicationId} className="my-gig-card">
+                      <div className="my-gig-top">
+                        <div>
+                          <span className="gig-preview-badge">
+                            Application: {item.applicationStatus}
+                          </span>
+                          <span
+                            className={`gig-status-badge gig-status-${g.status.toLowerCase().replace('_', '-')}`}
+                          >
+                            {GIG_STATUS_LABELS[g.status as GigStatus]}
+                          </span>
+                          <h3>{g.title}</h3>
+                        </div>
+                        <div className="my-gig-pay">
+                          {g.paymentType === 'NEGOTIABLE'
+                            ? 'Negotiable'
+                            : `₹${Number(g.paymentAmount || 0).toLocaleString('en-IN')}`}
+                          <span>{PAYMENT_TYPE_LABELS[g.paymentType]}</span>
+                        </div>
+                      </div>
+
+                      <div className="my-gig-meta">
+                        <span>
+                          <MapPin size={13} /> {g.locationName}
+                        </span>
+                        <span>
+                          <Calendar size={13} /> {g.workDate} at {g.startTime.slice(0, 5)}
+                        </span>
+                        <span>
+                          Owner:{' '}
+                          <Link href={`/users/${g.owner.id}`} className="chat-gig-link">
+                            {g.owner.fullName}
+                          </Link>
+                        </span>
+                      </div>
+
+                      {g.status === 'IN_PROGRESS' && g.workerConfirmedAt && (
+                        <p className="profile-hint">
+                          You confirmed completion. Waiting for owner confirmation.
+                        </p>
+                      )}
+                      {g.status === 'COMPLETED' && (
+                        <p className="profile-hint">
+                          Completed and confirmed by both parties.
+                        </p>
+                      )}
+
+                      <div className="my-gig-actions">
+                        <Link href={`/gigs/${g.id}`} className="profile-secondary-btn">
+                          <Eye size={13} />
+                          <span>View Gig</span>
+                        </Link>
+                        {canConfirm && (
+                          <button
+                            type="button"
+                            className="profile-save-btn gig-chat-btn"
+                            onClick={() => void handleWorkerConfirmCompletion(g.id)}
+                            disabled={isBusy}
+                          >
+                            <Check size={13} />
+                            <span>{isBusy ? 'Confirming…' : 'Confirm Completion'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            )
           ) : filteredGigs.length === 0 ? (
             <div className="my-gigs-empty">
               <p>No {activeTab.toLowerCase()} gigs found.</p>
@@ -797,7 +983,51 @@ export function MyGigsClient() {
                             </div>
                           </label>
                         </div>
-                        <div className="my-gig-actions">
+                        {openAppsGigId === gig.id && (
+                      <div className="my-gig-inline-box">
+                        <span className="meta-label">Applicants</span>
+                        {loadingAppsGigId === gig.id ? (
+                          <p className="profile-hint">Loading applicants…</p>
+                        ) : (applicationsByGig[gig.id] ?? []).length === 0 ? (
+                          <p className="profile-hint">No workers have applied to this gig yet.</p>
+                        ) : (
+                          <div className="my-gig-applicants-list">
+                            {(applicationsByGig[gig.id] ?? []).map((app) => (
+                              <div key={app.id} className="my-gig-applicant-row">
+                                <div>
+                                  <Link
+                                    href={`/users/${app.worker.id}`}
+                                    className="chat-gig-link"
+                                  >
+                                    <strong>{app.worker.fullName}</strong>
+                                  </Link>
+                                  {app.note && (
+                                    <p className="profile-hint">{app.note}</p>
+                                  )}
+                                </div>
+                                <div className="my-gig-actions">
+                                  <span className="gig-preview-badge">{app.status}</span>
+                                  {app.status === 'PENDING' && gig.status === 'OPEN' && (
+                                    <button
+                                      type="button"
+                                      className="profile-save-btn gig-chat-btn"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        void handleAcceptApplicant(gig.id, app.id)
+                                      }
+                                    >
+                                      Accept Worker
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="my-gig-actions">
                           <button
                             type="button"
                             className="profile-secondary-btn"
@@ -828,7 +1058,51 @@ export function MyGigsClient() {
                         <p className="profile-hint">
                           Are you sure you want to delete this gig? Deleted gigs cannot be reopened.
                         </p>
-                        <div className="my-gig-actions">
+                        {openAppsGigId === gig.id && (
+                      <div className="my-gig-inline-box">
+                        <span className="meta-label">Applicants</span>
+                        {loadingAppsGigId === gig.id ? (
+                          <p className="profile-hint">Loading applicants…</p>
+                        ) : (applicationsByGig[gig.id] ?? []).length === 0 ? (
+                          <p className="profile-hint">No workers have applied to this gig yet.</p>
+                        ) : (
+                          <div className="my-gig-applicants-list">
+                            {(applicationsByGig[gig.id] ?? []).map((app) => (
+                              <div key={app.id} className="my-gig-applicant-row">
+                                <div>
+                                  <Link
+                                    href={`/users/${app.worker.id}`}
+                                    className="chat-gig-link"
+                                  >
+                                    <strong>{app.worker.fullName}</strong>
+                                  </Link>
+                                  {app.note && (
+                                    <p className="profile-hint">{app.note}</p>
+                                  )}
+                                </div>
+                                <div className="my-gig-actions">
+                                  <span className="gig-preview-badge">{app.status}</span>
+                                  {app.status === 'PENDING' && gig.status === 'OPEN' && (
+                                    <button
+                                      type="button"
+                                      className="profile-save-btn gig-chat-btn"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        void handleAcceptApplicant(gig.id, app.id)
+                                      }
+                                    >
+                                      Accept Worker
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="my-gig-actions">
                           <button
                             type="button"
                             className="profile-secondary-btn"
@@ -845,6 +1119,50 @@ export function MyGigsClient() {
                             {isBusy ? 'Deleting…' : 'Confirm Delete'}
                           </button>
                         </div>
+                      </div>
+                    )}
+
+                    {openAppsGigId === gig.id && (
+                      <div className="my-gig-inline-box">
+                        <span className="meta-label">Applicants</span>
+                        {loadingAppsGigId === gig.id ? (
+                          <p className="profile-hint">Loading applicants…</p>
+                        ) : (applicationsByGig[gig.id] ?? []).length === 0 ? (
+                          <p className="profile-hint">No workers have applied to this gig yet.</p>
+                        ) : (
+                          <div className="my-gig-applicants-list">
+                            {(applicationsByGig[gig.id] ?? []).map((app) => (
+                              <div key={app.id} className="my-gig-applicant-row">
+                                <div>
+                                  <Link
+                                    href={`/users/${app.worker.id}`}
+                                    className="chat-gig-link"
+                                  >
+                                    <strong>{app.worker.fullName}</strong>
+                                  </Link>
+                                  {app.note && (
+                                    <p className="profile-hint">{app.note}</p>
+                                  )}
+                                </div>
+                                <div className="my-gig-actions">
+                                  <span className="gig-preview-badge">{app.status}</span>
+                                  {app.status === 'PENDING' && gig.status === 'OPEN' && (
+                                    <button
+                                      type="button"
+                                      className="profile-save-btn gig-chat-btn"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        void handleAcceptApplicant(gig.id, app.id)
+                                      }
+                                    >
+                                      Accept Worker
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -871,6 +1189,17 @@ export function MyGigsClient() {
                       {/* Status-specific actions */}
                       {gig.status === 'OPEN' && (
                         <>
+                          <button
+                            type="button"
+                            className="profile-secondary-btn"
+                            onClick={() => void handleToggleApplicants(gig.id)}
+                            disabled={isBusy}
+                          >
+                            <Users size={13} />
+                            <span>
+                              {openAppsGigId === gig.id ? 'Hide Applicants' : 'Applicants'}
+                            </span>
+                          </button>
                           <button
                             type="button"
                             className="profile-secondary-btn"
@@ -903,15 +1232,27 @@ export function MyGigsClient() {
 
                       {gig.status === 'IN_PROGRESS' && (
                         <>
-                          <button
-                            type="button"
-                            className="profile-secondary-btn"
-                            onClick={() => handleComplete(gig)}
-                            disabled={isBusy}
-                          >
-                            <Check size={13} />
-                            <span>Complete</span>
-                          </button>
+                          {gig.workerId ? (
+                            gig.ownerConfirmedAt ? (
+                              <span className="profile-hint">
+                                You confirmed completion (waiting for worker).
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="profile-save-btn gig-chat-btn"
+                                onClick={() => handleComplete(gig)}
+                                disabled={isBusy}
+                              >
+                                <Check size={13} />
+                                <span>Confirm Completion</span>
+                              </button>
+                            )
+                          ) : (
+                            <span className="profile-hint">
+                              Accept an applicant before completing.
+                            </span>
+                          )}
                           <button
                             type="button"
                             className="profile-secondary-btn"
