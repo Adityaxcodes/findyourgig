@@ -2,16 +2,17 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Maggie — Your marketplace, your community',
+  title: 'FindYourGig — Hyperlocal gig marketplace',
   description:
-    'Discover products, exchange services, explore local resources, and connect with communities that matter to you on Maggie.',
+    'Discover nearby gigs, post local work, connect directly, and get paid fairly on FindYourGig.',
+  manifest: '/site.webmanifest',
   icons: {
     icon: [
-      { url: '/icon-light-32x32.png', media: '(prefers-color-scheme: light)' },
-      { url: '/icon-dark-32x32.png', media: '(prefers-color-scheme: dark)' },
-      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.ico' },
+      { url: '/favicon-16x16.png', sizes: '16x16', type: 'image/png' },
+      { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
     ],
-    apple: '/apple-icon.png',
+    apple: '/apple-touch-icon.png',
   },
 }
 

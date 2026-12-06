@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import { BrandLogo } from '@/components/brand-logo'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowRight, BriefcaseBusiness, Loader2, Mail, Phone, Sparkles } from 'lucide-react'
 import { GoogleAuthButton } from '@/components/google-auth-button'
@@ -12,11 +13,7 @@ import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 function BrandMark() {
   return (
     <Link className="brand" href="/" aria-label="FindYourGig home">
-      <span className="brand-mark" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </span>
+      <BrandLogo size={32} />
       <span className="brand-name">findyourgig<span>.</span></span>
     </Link>
   )

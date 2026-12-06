@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { BrandLogo } from '@/components/brand-logo'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, CheckCircle2, Eye, ShieldAlert } from 'lucide-react'
 import {
@@ -251,11 +252,7 @@ export function CreateGigClient() {
     <main className="dashboard-shell">
       <header className="signup-header">
         <Link className="brand-lockup" href="/browse" aria-label="FindYourGig browse">
-          <span className="brand-mark" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </span>
+          <BrandLogo size={24} />
           <span className="brand-name">
             findyourgig<span>.</span>
           </span>

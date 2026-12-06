@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { BrandLogo } from '@/components/brand-logo'
 import {
   ArrowDown,
   ArrowDownRight,
@@ -70,7 +71,7 @@ const features = [
 function Brand({ light = false }: { light?: boolean }) {
   return (
     <a className={`brand${light ? ' brand-light' : ''}`} href="#top">
-      <span className="brand-mark" aria-hidden="true">fyg</span>
+      <BrandLogo size={26} />
       <span>findyourgig</span>
       <span className="brand-period">.</span>
       <span className="sr-only"> home</span>

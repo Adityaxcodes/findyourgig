@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import { BrandLogo } from '@/components/brand-logo'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, ArrowUpRight, Check, Loader2, Mail, Phone, Sparkles } from 'lucide-react'
 import { GoogleAuthButton } from '@/components/google-auth-button'
@@ -121,15 +122,15 @@ export default function SignupPage() {
       const { data, error: verifyError } =
         authMethod === 'email'
           ? await supabase.auth.verifyOtp({
-              email: normalizedEmail!,
-              token,
-              type: 'email',
-            })
+            email: normalizedEmail!,
+            token,
+            type: 'email',
+          })
           : await supabase.auth.verifyOtp({
-              phone: e164Phone!,
-              token,
-              type: 'sms',
-            })
+            phone: e164Phone!,
+            token,
+            type: 'sms',
+          })
 
       if (verifyError || !data.session) {
         const mapped = mapAuthError(
@@ -174,23 +175,23 @@ export default function SignupPage() {
       const { error: resendError } =
         authMethod === 'email'
           ? await supabase.auth.signInWithOtp({
-              email: normalizedEmail!,
-              options: {
-                shouldCreateUser: true,
-                data: {
-                  full_name: fullName.trim(),
-                },
+            email: normalizedEmail!,
+            options: {
+              shouldCreateUser: true,
+              data: {
+                full_name: fullName.trim(),
               },
-            })
+            },
+          })
           : await supabase.auth.signInWithOtp({
-              phone: e164Phone!,
-              options: {
-                shouldCreateUser: true,
-                data: {
-                  full_name: fullName.trim(),
-                },
+            phone: e164Phone!,
+            options: {
+              shouldCreateUser: true,
+              data: {
+                full_name: fullName.trim(),
               },
-            })
+            },
+          })
 
       if (resendError) {
         const mapped = mapAuthError(resendError, 'signup', authMethod)
@@ -211,7 +212,7 @@ export default function SignupPage() {
     <main className="signup-shell">
       <header className="signup-header">
         <Link className="brand-lockup" href="/" aria-label="FindYourGig home">
-          <span className="brand-mark" aria-hidden="true"><span /><span /><span /></span>
+          <BrandLogo size={24} />
           <span className="brand-name">findyourgig<span>.</span></span>
         </Link>
         <div className="header-note"><span className="online-dot" /> Your next chapter starts here</div>

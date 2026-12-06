@@ -123,6 +123,38 @@ a:focus-visible {
   font-weight: 700;
 }
 
+.brand-mark-img {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  object-fit: cover;
+  padding: 0;
+  background: transparent;
+  transform: none;
+  flex-shrink: 0;
+}
+
+.signup-shell .brand-mark-img,
+.dashboard-shell .brand-mark-img {
+  width: 24px;
+  height: 24px;
+  margin-right: 0;
+  padding: 0;
+  background: transparent;
+  transform: none;
+}
+
+.login-shell .brand-mark-img {
+  width: 32px;
+  height: 32px;
+  margin-right: 0;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  transform: none;
+}
+
 .brand-period {
   color: var(--olive);
 }
