@@ -53,8 +53,8 @@ export async function syncProfile(req: Request, res: Response): Promise<void> {
     }
 
     // 2. Ensure the authenticated user has at least a verified phone or email
-    const verifiedPhone = req.user.phone ?? null;
-    const verifiedEmail = req.user.email ?? null;
+    const verifiedPhone = req.user.phone?.trim() || null;
+    const verifiedEmail = req.user.email?.trim() || null;
     if (!verifiedPhone && !verifiedEmail) {
       res.status(400).json({
         success: false,

@@ -1,8 +1,18 @@
 import type { Request, Response } from "express";
-import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import { gigApplications, gigs, users } from "../db/schema.js";
+
+class LifecycleHttpError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string
+  ) {
+    super(message);
+  }
+}
 
 const uuidSchema = z.string().uuid("Invalid UUID format.");
 
@@ -294,93 +304,92 @@ export async function acceptApplication(
 
   try {
     const db = getDb();
-    const [gig] = await db
-      .select()
-      .from(gigs)
-      .where(and(eq(gigs.id, gigId), isNull(gigs.deletedAt), ne(gigs.status, "DELETED")))
-      .limit(1);
+    const outcome = await db.transaction(async (tx) => {
+      // Acquire row-level lock on the target gig so concurrent accept requests
+      // for the same gig serialize cleanly without blocking other gigs.
+      await tx.execute(
+        sql`SELECT id FROM public.gigs WHERE id = ${gigId} FOR UPDATE`
+      );
 
-    if (!gig) {
-      res.status(404).json({
-        success: false,
-        error: { code: "NOT_FOUND", message: "Gig not found." },
-      });
-      return;
-    }
+      const [gig] = await tx
+        .select()
+        .from(gigs)
+        .where(and(eq(gigs.id, gigId), isNull(gigs.deletedAt), ne(gigs.status, "DELETED")))
+        .limit(1);
 
-    if (gig.creatorId !== ownerId) {
-      res.status(403).json({
-        success: false,
-        error: {
-          code: "FORBIDDEN",
-          message: "Only the gig owner can accept an applicant.",
-        },
-      });
-      return;
-    }
+      if (!gig) {
+        throw new LifecycleHttpError(404, "NOT_FOUND", "Gig not found.");
+      }
 
-    const [application] = await db
-      .select()
-      .from(gigApplications)
-      .where(
-        and(
-          eq(gigApplications.id, applicationId),
-          eq(gigApplications.gigId, gigId)
+      if (gig.creatorId !== ownerId) {
+        throw new LifecycleHttpError(
+          403,
+          "FORBIDDEN",
+          "Only the gig owner can accept an applicant."
+        );
+      }
+
+      const [application] = await tx
+        .select()
+        .from(gigApplications)
+        .where(
+          and(
+            eq(gigApplications.id, applicationId),
+            eq(gigApplications.gigId, gigId)
+          )
         )
-      )
-      .limit(1);
+        .limit(1);
 
-    if (!application) {
-      res.status(404).json({
-        success: false,
-        error: { code: "NOT_FOUND", message: "Application not found." },
-      });
-      return;
-    }
+      if (!application) {
+        throw new LifecycleHttpError(404, "NOT_FOUND", "Application not found.");
+      }
 
-    // Idempotent if already accepted for this gig
-    if (
-      application.status === "ACCEPTED" &&
-      gig.workerId === application.workerId &&
-      gig.status === "IN_PROGRESS"
-    ) {
-      res.status(200).json({
-        success: true,
-        data: { gig, application },
-      });
-      return;
-    }
+      // Idempotent if already accepted for this gig
+      if (
+        application.status === "ACCEPTED" &&
+        gig.workerId === application.workerId &&
+        gig.status === "IN_PROGRESS"
+      ) {
+        return { idempotent: true, data: { gig, application } };
+      }
 
-    const effectiveStatus = resolveEffectiveStatus(gig.status, gig.expiresAt);
-    if (effectiveStatus !== "OPEN") {
-      res.status(400).json({
-        success: false,
-        error: {
-          code: "INVALID_TRANSITION",
-          message: `Cannot accept an applicant because the gig is ${effectiveStatus.toLowerCase().replace("_", " ")}.`,
-        },
-      });
-      return;
-    }
+      const effectiveStatus = resolveEffectiveStatus(gig.status, gig.expiresAt);
+      if (effectiveStatus !== "OPEN") {
+        throw new LifecycleHttpError(
+          409,
+          "INVALID_TRANSITION",
+          `Cannot accept an applicant because the gig is ${effectiveStatus.toLowerCase().replace("_", " ")}.`
+        );
+      }
 
-    if (application.status !== "PENDING") {
-      res.status(400).json({
-        success: false,
-        error: {
-          code: "INVALID_APPLICATION_STATUS",
-          message: "Only pending applications can be accepted.",
-        },
-      });
-      return;
-    }
+      if (application.status !== "PENDING") {
+        throw new LifecycleHttpError(
+          409,
+          "INVALID_APPLICATION_STATUS",
+          "Only pending applications can be accepted."
+        );
+      }
 
-    const now = new Date();
-    const result = await db.transaction(async (tx) => {
+      const now = new Date();
       const [acceptedApp] = await tx
         .update(gigApplications)
         .set({ status: "ACCEPTED", updatedAt: now })
-        .where(eq(gigApplications.id, applicationId))
+        .where(
+          and(
+            eq(gigApplications.id, applicationId),
+            eq(gigApplications.gigId, gigId),
+            eq(gigApplications.status, "PENDING")
+          )
+        )
         .returning();
+
+      if (!acceptedApp) {
+        throw new LifecycleHttpError(
+          409,
+          "CONFLICT",
+          "Application is no longer pending."
+        );
+      }
 
       await tx
         .update(gigApplications)
@@ -401,18 +410,35 @@ export async function acceptApplication(
           isListed: false,
           updatedAt: now,
         })
-        .where(eq(gigs.id, gigId))
+        .where(and(eq(gigs.id, gigId), eq(gigs.status, "OPEN")))
         .returning();
 
-      return { gig: updatedGig, application: acceptedApp };
+      if (!updatedGig) {
+        throw new LifecycleHttpError(
+          409,
+          "CONFLICT",
+          "Gig is no longer open for acceptance."
+        );
+      }
+
+      return { idempotent: false, data: { gig: updatedGig, application: acceptedApp } };
     });
 
     res.status(200).json({
       success: true,
-      data: result,
-      message: "Worker accepted. Gig is now In Progress.",
+      data: outcome.data,
+      ...(outcome.idempotent
+        ? {}
+        : { message: "Worker accepted. Gig is now In Progress." }),
     });
   } catch (err) {
+    if (err instanceof LifecycleHttpError) {
+      res.status(err.status).json({
+        success: false,
+        error: { code: err.code, message: err.message },
+      });
+      return;
+    }
     console.error("acceptApplication error:", err);
     res.status(500).json({
       success: false,
@@ -456,89 +482,96 @@ export async function confirmGigCompletion(
 
   try {
     const db = getDb();
-    const [gig] = await db
-      .select()
-      .from(gigs)
-      .where(and(eq(gigs.id, gigId), isNull(gigs.deletedAt), ne(gigs.status, "DELETED")))
-      .limit(1);
+    const outcome = await db.transaction(async (tx) => {
+      // Lock the gig row so concurrent creator/worker confirmations serialize
+      // and never overwrite each other's confirmation timestamp.
+      await tx.execute(
+        sql`SELECT id FROM public.gigs WHERE id = ${gigId} FOR UPDATE`
+      );
 
-    if (!gig) {
-      res.status(404).json({
-        success: false,
-        error: { code: "NOT_FOUND", message: "Gig not found." },
-      });
-      return;
-    }
+      const [gig] = await tx
+        .select()
+        .from(gigs)
+        .where(and(eq(gigs.id, gigId), isNull(gigs.deletedAt), ne(gigs.status, "DELETED")))
+        .limit(1);
 
-    const isOwner = gig.creatorId === userId;
-    const isWorker = gig.workerId !== null && gig.workerId === userId;
+      if (!gig) {
+        throw new LifecycleHttpError(404, "NOT_FOUND", "Gig not found.");
+      }
 
-    if (!isOwner && !isWorker) {
-      res.status(403).json({
-        success: false,
-        error: {
-          code: "FORBIDDEN",
-          message: "Only the gig owner or assigned worker can confirm completion.",
-        },
-      });
-      return;
-    }
+      const isOwner = gig.creatorId === userId;
+      const isWorker = gig.workerId !== null && gig.workerId === userId;
 
-    if (gig.status === "COMPLETED") {
-      res.status(200).json({
-        success: true,
-        data: gig,
-        message: "Gig completion has already been confirmed by both parties.",
-      });
-      return;
-    }
+      if (!isOwner && !isWorker) {
+        throw new LifecycleHttpError(
+          403,
+          "FORBIDDEN",
+          "Only the gig owner or assigned worker can confirm completion."
+        );
+      }
 
-    if (gig.status !== "IN_PROGRESS" || !gig.workerId) {
-      res.status(400).json({
-        success: false,
-        error: {
-          code: "INVALID_TRANSITION",
-          message:
-            gig.status !== "IN_PROGRESS"
-              ? `Cannot complete a gig with status ${gig.status}.`
-              : "A worker must be assigned before completion can be confirmed.",
-        },
-      });
-      return;
-    }
+      if (gig.status === "COMPLETED") {
+        return {
+          data: gig,
+          message: "Gig completion has already been confirmed by both parties.",
+        };
+      }
 
-    const now = new Date();
-    const nextOwnerConfirmedAt = isOwner
-      ? gig.ownerConfirmedAt ?? now
-      : gig.ownerConfirmedAt;
-    const nextWorkerConfirmedAt = isWorker
-      ? gig.workerConfirmedAt ?? now
-      : gig.workerConfirmedAt;
-    const bothConfirmed =
-      nextOwnerConfirmedAt !== null && nextWorkerConfirmedAt !== null;
+      if (gig.status !== "IN_PROGRESS" || !gig.workerId) {
+        throw new LifecycleHttpError(
+          409,
+          "INVALID_TRANSITION",
+          gig.status !== "IN_PROGRESS"
+            ? `Cannot complete a gig with status ${gig.status}.`
+            : "A worker must be assigned before completion can be confirmed."
+        );
+      }
 
-    const [updated] = await db
-      .update(gigs)
-      .set({
-        ownerConfirmedAt: nextOwnerConfirmedAt,
-        workerConfirmedAt: nextWorkerConfirmedAt,
-        completionRequestedBy: gig.completionRequestedBy ?? userId,
-        status: bothConfirmed ? "COMPLETED" : "IN_PROGRESS",
-        completedAt: bothConfirmed ? gig.completedAt ?? now : null,
-        isListed: false,
-        updatedAt: now,
-      })
-      .where(eq(gigs.id, gig.id))
-      .returning();
+      const now = new Date();
+      const nextOwnerConfirmedAt = isOwner
+        ? gig.ownerConfirmedAt ?? now
+        : gig.ownerConfirmedAt;
+      const nextWorkerConfirmedAt = isWorker
+        ? gig.workerConfirmedAt ?? now
+        : gig.workerConfirmedAt;
+      const bothConfirmed =
+        nextOwnerConfirmedAt !== null && nextWorkerConfirmedAt !== null;
+
+      const [updated] = await tx
+        .update(gigs)
+        .set({
+          ownerConfirmedAt: nextOwnerConfirmedAt,
+          workerConfirmedAt: nextWorkerConfirmedAt,
+          completionRequestedBy: gig.completionRequestedBy ?? userId,
+          status: bothConfirmed ? "COMPLETED" : "IN_PROGRESS",
+          completedAt: bothConfirmed ? gig.completedAt ?? now : null,
+          isListed: false,
+          updatedAt: now,
+        })
+        .where(eq(gigs.id, gig.id))
+        .returning();
+
+      return {
+        data: updated,
+        message: bothConfirmed
+          ? "Completion confirmed by both parties. Gig is now completed."
+          : "Your completion confirmation is recorded. Waiting for the other participant to confirm.",
+      };
+    });
 
     res.status(200).json({
       success: true,
-      data: updated,
-      message: bothConfirmed
-        ? "Completion confirmed by both parties. Gig is now completed."
-        : "Your completion confirmation is recorded. Waiting for the other participant to confirm.",
+      data: outcome.data,
+      message: outcome.message,
     });
   } catch (err) {
+    if (err instanceof LifecycleHttpError) {
+      res.status(err.status).json({
+        success: false,
+        error: { code: err.code, message: err.message },
+      });
+      return;
+    }
     console.error("confirmGigCompletion error:", err);
     res.status(500).json({
       success: false,

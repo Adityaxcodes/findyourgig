@@ -158,3 +158,16 @@ vite.config.ts.timestamp-*
 
 
 findyourgig-demo-credentials.local.json
+
+# Playwright test artifacts
+client/playwright-report/
+client/test-results/
+client/blob-report/
+
+# Test environment secrets & auth storage states
+.env.test
+.env.test.local
+server/.env.test
+client/.env.test
+client/tests/.auth/
+reports/

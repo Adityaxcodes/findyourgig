@@ -1,31 +1,15 @@
-import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 import postgres from 'postgres';
+import { assertSafeTestTarget } from './tests/helpers/safeTestEnv.mjs';
 
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const DATABASE_URL = process.env.DATABASE_URL;
-
-// Read anon/publishable key from client/.env.local if not in server/.env
-import fs from 'node:fs';
-import path from 'node:path';
-
-let SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-if (!SUPABASE_ANON_KEY) {
-  const clientEnvPath = path.resolve(process.cwd(), '../client/.env.local');
-  if (fs.existsSync(clientEnvPath)) {
-    const content = fs.readFileSync(clientEnvPath, 'utf8');
-    const match = content.match(/^NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=(.+)$/m);
-    if (match) SUPABASE_ANON_KEY = match[1].trim().replace(/^["']|["']$/g, '');
-  }
-}
-
-if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !DATABASE_URL || !SUPABASE_ANON_KEY) {
-  console.error('Missing required env vars for E2E test.');
-  process.exit(1);
-}
+const {
+  supabaseUrl: SUPABASE_URL,
+  supabaseServiceRoleKey: SUPABASE_SERVICE_ROLE_KEY,
+  databaseUrl: DATABASE_URL,
+  supabaseAnonKey: SUPABASE_ANON_KEY,
+} = assertSafeTestTarget(process.cwd());
 
 const TEST_PORT = 5099;
 const API_BASE = `http://localhost:${TEST_PORT}`;

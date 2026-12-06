@@ -277,7 +277,7 @@ h2 em {
   gap: 12px;
   margin-top: 44px;
   font-size: 10px;
-  color: #74776f;
+  color: #4d5645;
 }
 
 .proof-avatars,
@@ -423,7 +423,7 @@ h2 em {
 .preview-eyebrow {
   font-size: 7px;
   letter-spacing: 1px;
-  color: #81857c;
+  color: #4d5645;
   margin: 11px 0 8px;
 }
 
@@ -568,7 +568,7 @@ h2 em {
   gap: 8px;
   margin-top: 10px;
   font-size: 8px;
-  color: #777a71;
+  color: #4d5645;
 }
 
 .market-price strong {
@@ -617,7 +617,7 @@ h2 em {
 
 .message-head small {
   font-size: 7px;
-  color: #85877f;
+  color: #4d5645;
   margin-top: 3px;
 }
 
@@ -664,7 +664,7 @@ h2 em {
   border: 1px solid #eaede6;
   border-radius: 2px;
   padding: 8px;
-  color: #9b9e96;
+  color: #4d5645;
   font-size: 7px;
 }
 
@@ -699,7 +699,7 @@ h2 em {
 .note-bottom {
   position: absolute;
   font-size: 8px;
-  color: #71756b;
+  color: #4d5645;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -788,7 +788,7 @@ h2 em {
 
 .section-heading>p {
   font-size: 11px;
-  color: #74776f;
+  color: #4d5645;
   line-height: 1.8;
   max-width: 235px;
   margin: 0 4px 4px 0;
@@ -834,7 +834,7 @@ h2 em {
   align-items: center;
   font-size: 8px;
   letter-spacing: 1px;
-  opacity: 0.7;
+  opacity: 0.92;
 }
 
 .feature-tag {
@@ -844,7 +844,7 @@ h2 em {
   letter-spacing: 1.1px;
   border-bottom: 1px solid currentColor;
   padding-bottom: 4px;
-  opacity: 0.72;
+  opacity: 0.92;
 }
 
 .feature-card h3 {
@@ -858,7 +858,7 @@ h2 em {
   font-size: 9px;
   line-height: 1.7;
   max-width: 240px;
-  opacity: 0.74;
+  opacity: 0.92;
   margin: 0;
 }
 
@@ -1003,7 +1003,7 @@ h2 em {
 
 .final-cta>p {
   font-size: 11px;
-  color: #767970;
+  color: #4d5645;
 }
 
 .cta-actions {
@@ -1027,7 +1027,7 @@ h2 em {
 
 .cta-login {
   font-size: 9px;
-  color: #7a7d75;
+  color: #4d5645;
 }
 
 .cta-login span {
@@ -1584,8 +1584,9 @@ h2 em {
   --olive: #39452f;
   --olive-soft: #68735e;
   --ink: #171a15;
-  --muted: #777d72;
+  --muted: #4d5645;
   min-height: 100svh;
+  box-sizing: border-box;
   padding: 0 6.25vw;
   color: var(--ink);
   background: #f8f8f4;
@@ -1657,7 +1658,7 @@ h2 em {
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #71776c;
+  color: #4d5645;
   font-size: 11px;
   font-weight: 500;
   letter-spacing: .01em;
@@ -1696,7 +1697,7 @@ h2 em {
   display: flex;
   align-items: center;
   gap: 9px;
-  color: var(--olive-soft);
+  color: #404938;
   font-size: 9px;
   font-weight: 600;
   letter-spacing: .15em;
@@ -1851,7 +1852,7 @@ h2 em {
   right: 47px;
   display: flex;
   justify-content: space-between;
-  color: #687460;
+  color: #404938;
   font-size: 8px;
   font-weight: 600;
   letter-spacing: .13em;
@@ -1860,11 +1861,12 @@ h2 em {
 .signup-panel {
   width: 100%;
   max-width: 385px;
+  min-width: 0;
   padding: 8px 0;
 }
 
 .signup-shell .form-kicker {
-  color: #87927e;
+  color: #4d5645;
   font-size: 9px;
   font-weight: 600;
   letter-spacing: .16em;
@@ -1883,7 +1885,7 @@ h2 em {
 
 .form-intro {
   margin: 12px 0 31px;
-  color: #777d72;
+  color: #4d5645;
   font-size: 12px;
   line-height: 1.7;
 }
@@ -1891,11 +1893,13 @@ h2 em {
 .signup-fields {
   display: grid;
   gap: 20px;
+  min-width: 0;
 }
 
 .signup-field {
   display: grid;
   gap: 9px;
+  min-width: 0;
   color: #373c33;
   font-size: 10px;
   font-weight: 600;
@@ -1914,6 +1918,8 @@ h2 em {
 .signup-field>input,
 .phone-input-wrap {
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   height: 50px;
   border: 1px solid #e3e5dc;
   border-radius: 3px;
@@ -1957,7 +1963,9 @@ h2 em {
 }
 
 .phone-input-wrap input {
-  flex: 1;
+  flex: 1 1 0%;
+  width: 0;
+  min-width: 0;
   height: 100%;
 }
 
@@ -1996,7 +2004,7 @@ h2 em {
 .login-prompt {
   margin: 22px 0 0;
   text-align: center;
-  color: #85897f;
+  color: #4d5645;
   font-size: 10px;
 }
 
@@ -2023,7 +2031,7 @@ h2 em {
   margin-top: 43px;
   padding-top: 19px;
   border-top: 1px solid #e8e9e2;
-  color: #9a9d93;
+  color: #4d5645;
   font-size: 9px;
 }
 
@@ -2039,7 +2047,7 @@ h2 em {
   min-height: 55px;
   align-items: center;
   border-top: 1px solid #e8e9e2;
-  color: #969a91;
+  color: #4d5645;
   font-size: 8px;
   font-weight: 500;
   letter-spacing: .11em;
@@ -2352,7 +2360,7 @@ h2 em {
 .story-description {
   max-width: 355px;
   margin: 20px 0 26px;
-  color: #5f6b59;
+  color: #404938;
   font-size: 13px;
   line-height: 1.85;
 }
@@ -2390,7 +2398,7 @@ h2 em {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #778171;
+  color: #4d5645;
   font-size: 8px;
   font-weight: 600;
   letter-spacing: 1px;
@@ -2422,7 +2430,7 @@ h2 em {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #76806f;
+  color: #4d5645;
   font-size: 9px;
   line-height: 1.5;
 }
@@ -2472,7 +2480,7 @@ h2 em {
 
 .login-shell .story-footer {
   margin: 0;
-  color: #74806d;
+  color: #404938;
   font-size: 10px;
   letter-spacing: .25px;
 }
@@ -2519,7 +2527,7 @@ h2 em {
 
 .login-shell .form-kicker {
   margin-bottom: 16px;
-  color: #76836d;
+  color: #4d5645;
   font-size: 9px;
   letter-spacing: 1.8px;
   display: flex;
@@ -2544,7 +2552,7 @@ h2 em {
 
 .form-description {
   margin: 13px 0 36px;
-  color: #767a72;
+  color: #4d5645;
   font-size: 12px;
   line-height: 1.8;
 }
@@ -2619,7 +2627,7 @@ h2 em {
 
 .field-hint {
   margin: 9px 0 22px;
-  color: #92968e;
+  color: #4d5645;
   font-size: 9px;
   line-height: 1.7;
 }
@@ -2653,7 +2661,7 @@ h2 em {
 
 .signup-prompt {
   margin-top: 29px;
-  color: #858981;
+  color: #4d5645;
   text-align: center;
   font-size: 10px;
 }
@@ -2680,14 +2688,15 @@ h2 em {
   left: 24px;
   right: 24px;
   margin: 0;
-  color: #a0a39c;
+  color: #5c6356;
   text-align: center;
   font-size: 9px;
 }
 
 .legal-note a {
-  color: #6b7365;
-  text-decoration: none;
+  color: #384231;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .mobile-brand {
@@ -3158,13 +3167,20 @@ h2 em {
 }
 
 .profile-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   height: 42px;
+  padding: 0 18px;
   margin-top: 4px;
   border: 0;
   border-radius: 6px;
   background: #35402c;
   color: #fff;
   font: 500 12px 'Poppins', system-ui, sans-serif;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -3692,8 +3708,43 @@ h2 em {
   min-width: 220px;
 }
 
-.browse-radius-select {
-  width: 150px;
+.browse-radius-control {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 210px;
+  padding: 6px 12px;
+  border: 1px solid #dfe2da;
+  border-radius: 6px;
+  background: #fafaf7;
+}
+
+.browse-radius-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #4d5645;
+}
+
+.browse-radius-value {
+  color: #39452f;
+  font-weight: 600;
+}
+
+.browse-radius-range {
+  width: 100%;
+  accent-color: #39452f;
+  cursor: pointer;
+}
+
+.browse-radius-endpoints {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  color: #4d5645;
 }
 
 .browse-filters-grid {
@@ -3831,8 +3882,9 @@ h2 em {
     grid-template-columns: 1fr;
   }
 
-  .browse-radius-select {
+  .browse-radius-control {
     width: 100%;
+    box-sizing: border-box;
   }
 }
 
@@ -4365,6 +4417,11 @@ h2 em {
   line-height: 1.55;
 }
 
+.chat-state-box .profile-save-btn {
+  margin-top: 6px;
+  padding: 0 22px;
+}
+
 .chat-thread-header {
   display: flex;
   align-items: center;
@@ -4696,7 +4753,7 @@ h2 em {
   align-items: center;
   gap: 12px;
   margin: 18px 0;
-  color: #87927e;
+  color: #4d5645;
   font-size: 10px;
   font-weight: 600;
   text-transform: uppercase;

@@ -1282,8 +1282,6 @@ export async function deleteGig(req: Request, res: Response): Promise<void> {
   }
 }
 
-const ALLOWED_RADII_KM = [5, 10, 20, 50] as const;
-
 const browseGigsQuerySchema = z.object({
   latitude: z.coerce
     .number({ error: "Latitude is required." })
@@ -1298,14 +1296,9 @@ const browseGigsQuerySchema = z.object({
   radius: z.coerce
     .number()
     .finite()
-    .min(1)
-    .max(50)
-    .default(10)
-    .transform((r) =>
-      ALLOWED_RADII_KM.includes(r as (typeof ALLOWED_RADII_KM)[number])
-        ? r
-        : Math.min(Math.max(r, 1), 50)
-    ),
+    .min(0)
+    .max(20050)
+    .default(10),
   search: z
     .string()
     .trim()
@@ -1497,10 +1490,27 @@ export async function browseGigs(req: Request, res: Response): Promise<void> {
       isOwnGig: row.creatorId === req.user!.id,
     }));
 
+    const [maxDistRow] = await db
+      .select({
+        maxKm: sql<number>`COALESCE(CEIL(MAX(ST_Distance(${gigs.locationPoint}, ${searchPoint})) / 1000.0), 50)::int`,
+      })
+      .from(gigs)
+      .where(
+        and(
+          eq(gigs.isListed, true),
+          isNull(gigs.deletedAt),
+          gt(gigs.expiresAt, new Date()),
+          or(eq(gigs.status, "OPEN"), eq(gigs.status, "IN_PROGRESS"))!,
+          sql`${gigs.locationPoint} IS NOT NULL`
+        )
+      );
+    const maxRadiusKm = Math.max(50, maxDistRow?.maxKm ?? 50);
+
     res.status(200).json({
       success: true,
       data: {
         items,
+        maxRadiusKm,
         pagination: {
           page,
           limit,

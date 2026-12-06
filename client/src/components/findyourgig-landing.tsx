@@ -1,6 +1,5 @@
 'use client'
 
-import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
   ArrowDown,
@@ -11,13 +10,11 @@ import {
   CalendarDays,
   Compass,
   Heart,
-  LogOut,
   ShoppingBag,
   Sparkles,
   Users,
   Wrench,
 } from 'lucide-react'
-import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 
 const features = [
   {
@@ -72,10 +69,11 @@ const features = [
 
 function Brand({ light = false }: { light?: boolean }) {
   return (
-    <a className={`brand${light ? ' brand-light' : ''}`} href="#top" aria-label="Maggie home">
-      <span className="brand-mark">fyg</span>
+    <a className={`brand${light ? ' brand-light' : ''}`} href="#top">
+      <span className="brand-mark" aria-hidden="true">fyg</span>
       <span>findyourgig</span>
       <span className="brand-period">.</span>
+      <span className="sr-only"> home</span>
     </a>
   )
 }

@@ -84,3 +84,63 @@
   ```bash
   CONFIRM_DEMO_SEED=YES node findyourgig-seed-demo.mjs
   ```
+
+
+---
+
+## 11. QA Infrastructure Setup (Phase 1)
+- **Testing Architecture:** Playwright Test (`@playwright/test`, TypeScript, Chromium) configured in `client/playwright.config.ts` with `webServer` (`npm run dev` on port `3000`), failure screenshots, retained traces, and HTML reporter.
+- **Files Created/Modified:**
+  - `client/playwright.config.ts` (created)
+  - `client/tests/e2e/smoke.spec.ts` (created — 3 read-only smoke tests)
+  - `client/package.json` & `package.json` (added `test:e2e`, `test:e2e:headed`, `test:e2e:report`)
+  - `.gitignore` (ignored `client/playwright-report/`, `client/test-results/`, `client/blob-report/`)
+  - `QA_TEST_PLAN.md` (created)
+  - `QA_BUG_REPORT.md` (created)
+- **Commands:**
+  - `npm run test:e2e` (from root or `client/`)
+  - `cd client && npm run test:e2e:report`
+- **Next Steps:** Proceed to Phase 2 authenticated QA suites using dedicated demo accounts once approved.
+
+
+## 12. QA Priority 1 & Priority 2 Expansion
+- **Added Read-Only Playwright Suite:** `client/tests/e2e/auth-guards.spec.ts` (5 tests covering all remaining protected routes, client-side login/signup validation, `/auth/callback` error redirect, and mobile overflow).
+- **Added Vitest Unit Testing (`vitest`):** Configured `client/vitest.config.ts` and `server/vitest.config.ts` with `npm run test:unit` at root, `client/`, and `server/`.
+  - `client/tests/unit/auth.test.ts` (9 tests passed)
+  - `server/tests/unit/timezone.test.ts` (5 tests passed)
+- **Verified Results:** `npm run test:unit` -> 14/14 passed; `cd client && npm run test:e2e` -> 8/8 passed (`4.3s`).
+
+
+
+## 13. Full Local QA Implementation Plan (Phases 0–8)
+- **Phase 0 (Safety & Baseline):** Added `server/tests/helpers/safeTestEnv.ts` & `.mjs`, `server/tests/unit/safeTestEnv.test.ts` (4/4 unit tests), `.env.test.example`, updated `.gitignore`, and wired `assertSafeTestTarget` into `server/test_chat_e2e.mjs` and `server/test_v3_e2e.mjs`.
+- **Phase 1 (Infrastructure & Reporting):** Updated `client/playwright.config.ts` (HTML + JSON + list reporters, failure video/trace/screenshot, dual `webServer` on `:3000` & `:5001`), added `typecheck`/`lint`/`test:qa:safe`/`test:integration`/`test:e2e:auth` scripts, and removed 4 unused imports in `client/src/components/findyourgig-landing.tsx`.
+- **Phase 2 (Authenticated E2E):** Added `client/tests/e2e/fixtures/authFixture.ts` and `client/tests/e2e/authenticated-journeys.spec.ts` (6/6 passing on Chromium).
+- **Phase 3 (RLS & Realtime):** Added `server/vitest.integration.config.ts`, `server/tests/helpers/integrationFixture.ts`, and `server/tests/integration/rls.test.ts` (8/8 passing).
+- **Phase 4 (Express API):** Added `server/tests/helpers/apiServerFixture.ts` and `server/tests/integration/api.test.ts` (8/8 passing).
+- **Phase 5 (Edge & Concurrency):** Added `server/tests/integration/edge-concurrency.test.ts` (3/3 passing; surfaced 2 concurrency defects documented in `QA_BUG_REPORT.md`).
+- **Phase 6 (Responsive & Cross-Browser):** Added `client/tests/e2e/responsive.spec.ts` and `firefox`/`webkit` projects in `client/playwright.config.ts` (Chromium 23/23 passed; WebKit 22/23 passed with 1 minor 5px overflow on `/signup` at 375px; Firefox blocked by local Playwright Nightly binary).
+- **Phase 7 (Accessibility, Security & Performance):** Added `@axe-core/playwright` and `client/tests/e2e/a11y.spec.ts` (3/3 passing with 0 critical violations and serious contrast/link/label annotations logged in `QA_BUG_REPORT.md`), plus `npm audit` on `client/` and `server/`.
+- **Phase 8 (Unified Workflow):** Updated `package.json` (`test:qa:safe`, `test:integration`, `test:e2e:auth`), `QA_TEST_PLAN.md`, `QA_BUG_REPORT.md`, and `AGENT_IMPLEMENTATION_TRACK.md`.
+
+
+## 14. Final Pre-Deployment Handoff Stabilization (`FINAL_PRE_DEPLOYMENT_HANDOFF.md`)
+- **Phase 1 — Concurrency Fixes (`server/src/controllers/gigLifecycleController.ts`):**
+  - Wrapped `acceptApplication` and `confirmGigCompletion` in `db.transaction` with `SELECT id FROM public.gigs WHERE id = ${gigId} FOR UPDATE` and conditional `status` guards, throwing `LifecycleHttpError(409, ...)` on stale/conflicting transitions.
+  - Strengthened `server/tests/integration/edge-concurrency.test.ts` to run 5 repeated concurrent race iterations for both endpoints, plus independent-gig concurrency and 403/409/idempotency assertions.
+- **Phase 2 — Accessibility & Responsive Fixes (`client/src/components/findyourgig-landing.tsx`, `client/src/app/globals.css`, `client/tests/e2e/a11y.spec.ts`):**
+  - Replaced `aria-label="Maggie home"` on `.brand` with `<span className="sr-only"> home</span>` and `aria-hidden="true"` on `.brand-mark`.
+  - Darkened muted olive text tokens to meet WCAG 2.1 AA `>= 4.5:1` contrast and added `text-decoration: underline` to `.legal-note a`.
+  - Added `min-width: 0; box-sizing: border-box` and `flex: 1 1 0%; width: 0;` to `.signup-panel` / `.signup-fields` / `.signup-field` / `.phone-input-wrap input`, fixing the 5px WebKit `375px` `/signup` overflow.
+  - Updated `client/tests/e2e/a11y.spec.ts` to fail on any `serious` or `critical` violation (`3/3` passing).
+- **Phase 3 — Dependency Audit & Firefox Investigation:**
+  - Ran `npm audit fix` in `client/` (patched `cross-spawn` & `minimatch`; 3 devDependency `vitest`/`tinypool`/`@vitest/mocker` issues remain due to `@types/node@^20` peer constraint). `server/` has 4 moderate `drizzle-kit`/`esbuild` devDependency advisories (`--force` would downgrade `drizzle-kit` to `0.18.1`).
+  - Verified Playwright `firefox-1572` Nightly fails to launch on this macOS host (`Could not find profile folder.`), even with `TMPDIR=/tmp`.
+- **Phase 4 — PostgREST Permission Review:**
+  - Confirmed zero direct PostgREST table queries in `client/src/`; `42501` on `users`/`gigs`/`gig_applications` is an intentional defense-in-depth boundary.
+- **Phase 5 — Final Verification:**
+  - `npm run build:server` (`tsc`) -> pass; `cd client && npx next build --webpack` -> pass (15/15 routes).
+  - `npm run test:qa:safe` -> pass (`9/9` + `9/9` unit, 0 TS/ESLint errors, `26/26` Chromium).
+  - `npm run test:integration` -> pass (`19/19` across `rls`, `api`, `edge-concurrency`).
+  - `npm run test:e2e:auth` -> pass (`6/6` Chromium).
+  - Cross-browser read-only -> Chromium `23/23`, WebKit `23/23`, Firefox `0/23 BLOCKED`.

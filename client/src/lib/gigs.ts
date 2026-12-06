@@ -356,6 +356,7 @@ export interface BrowseGigsParams {
 
 export interface BrowseGigsResponse {
   items: BrowseGigItem[]
+  maxRadiusKm?: number
   pagination: {
     page: number
     limit: number
@@ -373,7 +374,7 @@ export async function browseGigsFromBackend(
   const qs = new URLSearchParams()
   qs.set('latitude', String(params.latitude))
   qs.set('longitude', String(params.longitude))
-  if (params.radius) qs.set('radius', String(params.radius))
+  if (params.radius !== undefined) qs.set('radius', String(params.radius))
   if (params.search?.trim()) qs.set('search', params.search.trim())
   if (params.category) qs.set('category', params.category)
   if (params.paymentType) qs.set('paymentType', params.paymentType)

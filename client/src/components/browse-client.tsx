@@ -36,7 +36,6 @@ import {
 } from '@/lib/gigs'
 import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 
-const RADIUS_OPTIONS = [5, 10, 20, 50] as const
 const SESSION_STORAGE_KEY = 'fyg_browse_search_loc'
 
 const PRESET_LOCATIONS = [
@@ -60,6 +59,7 @@ export function BrowseClient() {
   const [authReady, setAuthReady] = useState(false)
   const [searchLocation, setSearchLocation] = useState<SearchLocation | null>(null)
   const [radius, setRadius] = useState<number>(10)
+  const [maxRadiusKm, setMaxRadiusKm] = useState<number>(50)
   const [locating, setLocating] = useState(false)
   const [locationError, setLocationError] = useState<string | null>(null)
   const [showManualModal, setShowManualModal] = useState(false)
@@ -177,8 +177,13 @@ export function BrowseClient() {
             typeof parsed.location.longitude === 'number'
           ) {
             setSearchLocation(parsed.location)
-            if (parsed.radius && RADIUS_OPTIONS.includes(parsed.radius as 5 | 10 | 20 | 50)) {
-              setRadius(parsed.radius)
+            if (
+              typeof parsed.radius === 'number' &&
+              Number.isFinite(parsed.radius) &&
+              parsed.radius >= 0 &&
+              parsed.radius <= 20050
+            ) {
+              setRadius(Math.round(parsed.radius))
             }
             restored = true
           }
@@ -233,6 +238,9 @@ export function BrowseClient() {
       })
 
       setItems(data.items)
+      if (typeof data.maxRadiusKm === 'number' && data.maxRadiusKm >= 1) {
+        setMaxRadiusKm(data.maxRadiusKm)
+      }
       setTotal(data.pagination.total)
       setTotalPages(data.pagination.totalPages)
     } catch (err) {
@@ -498,25 +506,35 @@ export function BrowseClient() {
                 />
               </div>
 
-              <select
-                className="gig-select browse-radius-select"
-                aria-label="Search radius"
-                value={radius}
-                onChange={(e) => {
-                  const nextRad = Number(e.target.value)
-                  setRadius(nextRad)
-                  if (searchLocation) {
-                    persistSessionSearch(searchLocation, nextRad)
-                  }
-                  setPage(1)
-                }}
-              >
-                {RADIUS_OPTIONS.map((r) => (
-                  <option key={r} value={r}>
-                    Within {r} km
-                  </option>
-                ))}
-              </select>
+              <div className="browse-radius-control">
+                <div className="browse-radius-header">
+                  <span className="browse-radius-label">Radius</span>
+                  <strong className="browse-radius-value">
+                    {radius.toLocaleString()} km
+                  </strong>
+                </div>
+                <input
+                  type="range"
+                  className="browse-radius-range"
+                  aria-label="Search radius"
+                  min={0}
+                  max={maxRadiusKm}
+                  step={1}
+                  value={Math.min(radius, maxRadiusKm)}
+                  onChange={(e) => {
+                    const nextRad = Number(e.target.value)
+                    setRadius(nextRad)
+                    if (searchLocation) {
+                      persistSessionSearch(searchLocation, nextRad)
+                    }
+                    setPage(1)
+                  }}
+                />
+                <div className="browse-radius-endpoints">
+                  <span>0 km</span>
+                  <span>{maxRadiusKm.toLocaleString()} km</span>
+                </div>
+              </div>
 
               <button
                 type="button"
@@ -696,18 +714,18 @@ export function BrowseClient() {
                     Clear Filters
                   </button>
                 )}
-                {radius < 50 && (
+                {radius < maxRadiusKm && (
                   <button
                     type="button"
                     className="profile-secondary-btn"
                     onClick={() => {
-                      const nextRad = radius < 20 ? 20 : 50
+                      const nextRad = radius < 50 ? Math.min(50, maxRadiusKm) : maxRadiusKm
                       setRadius(nextRad)
                       persistSessionSearch(searchLocation, nextRad)
                       setPage(1)
                     }}
                   >
-                    Expand to {radius < 20 ? 20 : 50} km
+                    Expand to {(radius < 50 ? Math.min(50, maxRadiusKm) : maxRadiusKm).toLocaleString()} km
                   </button>
                 )}
               </div>

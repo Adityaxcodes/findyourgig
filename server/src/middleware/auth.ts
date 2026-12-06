@@ -54,8 +54,8 @@ export async function requireAuth(
 
     req.user = {
       id: data.user.id,
-      phone: data.user.phone ?? null,
-      email: data.user.email ?? null,
+      phone: data.user.phone?.trim() || null,
+      email: data.user.email?.trim() || null,
       userMetadata: data.user.user_metadata ?? {},
     };
 
