@@ -1,27 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatE164Phone, mapAuthError, normalizeEmail } from '@/lib/auth'
-
-describe('formatE164Phone', () => {
-  it('formats standard 10-digit Indian local numbers', () => {
-    expect(formatE164Phone('+91', '9876543210')).toBe('+919876543210')
-    expect(formatE164Phone('+91', '98765 43210')).toBe('+919876543210')
-  })
-
-  it('strips leading trunk 0 and deduplicates country code', () => {
-    expect(formatE164Phone('+91', '09876543210')).toBe('+919876543210')
-    expect(formatE164Phone('+91', '919876543210')).toBe('+919876543210')
-  })
-
-  it('preserves valid explicit E.164 input', () => {
-    expect(formatE164Phone('+91', '+1 (555) 123-4567')).toBe('+15551234567')
-  })
-
-  it('rejects empty or invalid numbers', () => {
-    expect(formatE164Phone('+91', '')).toBeNull()
-    expect(formatE164Phone('+91', '123')).toBeNull()
-    expect(formatE164Phone('+91', 'abc')).toBeNull()
-  })
-})
+import { mapAuthError, normalizeEmail } from '@/lib/auth'
 
 describe('normalizeEmail', () => {
   it('trims and lowercases valid email addresses', () => {
@@ -37,12 +15,8 @@ describe('normalizeEmail', () => {
 })
 
 describe('mapAuthError', () => {
-  it('maps unregistered login errors differently for phone vs email', () => {
-    const phoneErr = mapAuthError(new Error('Signups not allowed for otp'), 'login', 'phone')
-    expect(phoneErr.isUnregistered).toBe(true)
-    expect(phoneErr.message).toMatch(/phone number/i)
-
-    const emailErr = mapAuthError(new Error('Signups not allowed for otp'), 'login', 'email')
+  it('maps unregistered login errors for email auth', () => {
+    const emailErr = mapAuthError(new Error('Signups not allowed for otp'), 'login')
     expect(emailErr.isUnregistered).toBe(true)
     expect(emailErr.message).toMatch(/email address/i)
   })
@@ -54,10 +28,10 @@ describe('mapAuthError', () => {
 
   it('maps email rate limit and SMTP errors', () => {
     expect(
-      mapAuthError(new Error('over_email_send_rate_limit'), 'signup', 'email').message
+      mapAuthError(new Error('over_email_send_rate_limit'), 'signup').message
     ).toMatch(/Too many verification emails/i)
     expect(
-      mapAuthError(new Error('Error sending confirmation email'), 'signup', 'email').message
+      mapAuthError(new Error('Error sending confirmation email'), 'signup').message
     ).toMatch(/Unable to send verification email/i)
   })
 })

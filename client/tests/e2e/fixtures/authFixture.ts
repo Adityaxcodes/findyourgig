@@ -130,16 +130,13 @@ export async function createThreeUserFixture(
 
   async function setupUser(role: string, idx: number): Promise<SyntheticUserSession> {
     const email = `pw-${role}-${ts}-${idx}@findyourgig.test`
-    const phone = `+9198200${idx}${String(ts).slice(-4)}`
     const password = `PwTest!${ts}${idx}`
     const fullName = `QA ${role} ${ts}`
 
     const { data, error } = await admin.auth.admin.createUser({
       email,
-      phone,
       password,
       email_confirm: true,
-      phone_confirm: true,
       user_metadata: { full_name: fullName },
     })
     if (error || !data.user) {

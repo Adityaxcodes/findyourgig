@@ -85,3 +85,16 @@ All Phase 1 tests are strictly **read-only** and **non-destructive**:
 - **Cross-Browser Read-Only (`cd client && npm run test:e2e -- --project=chromium --project=webkit tests/e2e/smoke.spec.ts tests/e2e/auth-guards.spec.ts tests/e2e/responsive.spec.ts`):**
   - Exit `0`: **46/46 passed** (Chromium `23/23`, WebKit `23/23`) in `14.5s`.
   - **Firefox (`--project=firefox`):** **0/23 BLOCKED** (`firefox-1572` Nightly binary failed to launch with `Could not find profile folder.`).
+
+
+## 9. Post-Phone-OTP-Removal Regression (2026-12-14)
+- **Safe Non-Mutating QA (`npm run test:qa:safe`):** Exit `0` — Server unit `9/9`, Client unit `5/5` (`auth.test.ts`), TypeScript `0` errors, ESLint `0` errors / `0` warnings, Chromium Playwright `26/26` (`smoke.spec.ts` 3, `auth-guards.spec.ts` 5, `responsive.spec.ts` 15, `a11y.spec.ts` 3).
+- **Authenticated 3-User E2E (`npm run test:e2e:auth` on non-prod `ltcugyzfxhedadktkuec`):** Exit `0` — `6/6` passed (`1.1m`).
+- **Production Builds:** `npm run build:server` -> exit `0`; `cd client && npx next build --webpack` -> exit `0` (`14/14` routes).
+
+
+## 10. Google OAuth Email OTP Verification Regression (2026-12-14)
+- **Unit (`server/tests/unit/googleOtpMiddleware.test.ts`):** `3/3` passed (JWT `session_id` + `amr` extraction, fail-closed on malformed tokens).
+- **Integration (`server/tests/integration/google-otp.test.ts` on non-prod `ltcugyzfxhedadktkuec`):** `4/4` passed (`401` unauthenticated, `400` invalid/malformed OTP, non-OAuth status bypass, PostgREST RLS isolation on `oauth_email_verifications`).
+- **Safe QA (`npm run test:qa:safe`):** Exit `0` (`12/12` server unit, `5/5` client unit, `0` TS/ESLint errors, `26/26` Chromium Playwright including `/verify-email` unauthenticated guard).
+- **Production Builds:** `npm run build:server` -> exit `0`; `cd client && npx next build --webpack` -> exit `0` (`15/15` routes).

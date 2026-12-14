@@ -267,6 +267,29 @@ export const userReports = pgTable(
   })
 );
 
+export const oauthEmailVerifications = pgTable(
+  "oauth_email_verifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    email: text("email").notNull(),
+    sessionId: text("session_id").notNull(),
+    otpSentAt: timestamp("otp_sent_at", { withTimezone: true }),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    userSessionUidx: uniqueIndex("oauth_email_verifications_user_session_unique").on(
+      table.userId,
+      table.sessionId
+    ),
+    userSessionIdx: index("oauth_email_verifications_user_session_idx").on(
+      table.userId,
+      table.sessionId
+    ),
+  })
+);
+
 export type UserProfile = typeof users.$inferSelect;
 export type NewUserProfile = typeof users.$inferInsert;
 export type Gig = typeof gigs.$inferSelect;

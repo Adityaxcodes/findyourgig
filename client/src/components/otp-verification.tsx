@@ -5,8 +5,8 @@ import { ArrowLeft, ArrowRight, Loader2, RefreshCw } from 'lucide-react'
 
 interface OtpVerificationProps {
   target: string
-  channel?: 'phone' | 'email'
   variant: 'signup' | 'login'
+  backLabel?: string
   isVerifying: boolean
   isResending: boolean
   error: string | null
@@ -20,8 +20,8 @@ const RESEND_COOLDOWN_SECONDS = 60
 
 export function OtpVerification({
   target,
-  channel = 'phone',
   variant,
+  backLabel = 'Change email',
   isVerifying,
   isResending,
   error,
@@ -56,9 +56,7 @@ export function OtpVerification({
 
   return (
     <form className="otp-form" onSubmit={handleSubmit} noValidate>
-      <div className="form-kicker">
-        {channel === 'email' ? 'VERIFY YOUR EMAIL' : 'VERIFY YOUR NUMBER'}
-      </div>
+      <div className="form-kicker">VERIFY YOUR EMAIL</div>
       <h2 id="otp-heading">
         Enter the code<span>.</span>
       </h2>
@@ -173,7 +171,7 @@ export function OtpVerification({
           onClick={onBack}
           disabled={isVerifying}
         >
-          <ArrowLeft size={12} /> {channel === 'email' ? 'Change email' : 'Change number'}
+          <ArrowLeft size={12} /> {backLabel}
         </button>
       </div>
     </form>

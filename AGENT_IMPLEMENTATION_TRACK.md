@@ -144,3 +144,40 @@
   - `npm run test:integration` -> pass (`19/19` across `rls`, `api`, `edge-concurrency`).
   - `npm run test:e2e:auth` -> pass (`6/6` Chromium).
   - Cross-browser read-only -> Chromium `23/23`, WebKit `23/23`, Firefox `0/23 BLOCKED`.
+
+
+## 15. Complete Removal of Phone OTP Authentication (`docs/phoneOTP.md`)
+- **Removed Functionality:**
+  - Removed `formatE164Phone`, `channel` parameter, and phone/SMS OTP error mappings from `client/src/lib/auth.ts`.
+  - Removed `Phone | Email` tabs, country code selector, phone number input, `signInWithOtp({ phone })`, and `verifyOtp({ phone, type: 'sms' })` from `client/src/components/login-page.tsx` and `client/src/components/signup-page.tsx`.
+  - Removed `channel` prop from `client/src/components/otp-verification.tsx` (now always email verification).
+  - Updated `client/tests/unit/auth.test.ts`, `client/tests/e2e/smoke.spec.ts`, `client/tests/e2e/auth-guards.spec.ts`, and `client/tests/e2e/fixtures/authFixture.ts` for email-only authentication.
+- **Preserved Functionality:**
+  - Email OTP signup, login, resend, expiration/invalid-code handling, session persistence, `GoogleAuthButton` + `/auth/callback`, and `syncProfile` (`POST /api/auth/profile`) remain intact.
+  - `public.users.phone` (nullable per `0004_nullable_user_phone.sql`) and profile phone fields in `users` remain untouched so existing user phone data and profile features continue working.
+- **Supabase Dashboard Steps:**
+  - In Supabase Dashboard -> `Authentication` -> `Providers` -> `Phone`, toggle **Phone** off (disabled) once ready; keep **Email** provider and Brevo SMTP enabled.
+- **Verification:**
+  - Repo-wide grep confirmed zero remaining `formatE164Phone`, `countryCode`, `type: 'sms'`, `authMethod`, `phoneInput`, or `phone_confirm` references.
+  - `npm run build:server` (`tsc`) -> exit `0`
+  - `npm run test:qa:safe` -> exit `0` (server unit `9/9`, client unit `5/5`, `tsc --noEmit` `0` errors, ESLint `0` errors / `0` warnings, Chromium Playwright `26/26`)
+  - `cd client && npx next build --webpack` -> exit `0` (`14/14` routes built)
+  - `ALLOW_TEST_DATA_MUTATION=true TEST_SUPABASE_PROJECT_REF=ltcugyzfxhedadktkuec npm run test:e2e:auth` -> exit `0` (`6/6` passed in `1.1m`)
+
+
+## 16. Google OAuth Post-Login Email OTP Verification (`docs/googleAuthUpdate.md`)
+- **Database Migration (`server/drizzle/0009_oauth_email_verifications.sql`):**
+  - Added private server-managed table `public.oauth_email_verifications` (`user_id`, `email`, `session_id`, `otp_sent_at`, `verified_at`, unique `(user_id, session_id)`, RLS enabled with no `anon`/`authenticated` policies).
+- **Backend Gate & Endpoints (`server/src/middleware/auth.ts`, `server/src/config/supabase.ts`, `server/src/controllers/googleOtpController.ts`, `server/src/routes/auth.ts`):**
+  - `decodeSupabaseJwtClaims` extracts `session_id` and `amr` from verified Supabase JWTs.
+  - `requireAuth` blocks any unverified OAuth session (`amr` includes `oauth` without `verified_at` in `oauth_email_verifications`) with HTTP `403 EMAIL_OTP_REQUIRED`.
+  - Added `/api/auth/google-otp/status`, `/api/auth/google-otp/send`, and `/api/auth/google-otp/verify` using `createEphemeralSupabaseClient()` (`persistSession: false`) so Supabase sends and verifies the 6-digit email OTP via Brevo SMTP without replacing or mutating the browser's Google OAuth session, then syncs `public.users` preserving `req.user.id`.
+- **Frontend Flow (`client/src/app/auth/callback/route.ts`, `client/src/lib/supabase/middleware.ts`, `client/src/app/verify-email/page.tsx`, `client/src/components/google-otp-verify-client.tsx`):**
+  - `/auth/callback` sends the email OTP and redirects OAuth users to `/verify-email` instead of `/profile` or `/browse`.
+  - `updateSession` in Next.js middleware queries `/api/auth/google-otp/status` for OAuth sessions and redirects unverified users away from protected routes and auth routes to `/verify-email`.
+  - `/verify-email` displays the Google account email, 6-digit OTP input, 60s resend cooldown, error handling, and a **Cancel & sign in another way** button (`signOut` -> `/login`), then routes new users to `/profile` and existing users to `/browse` (or `next`).
+- **Verification:**
+  - `npm run build:server` (`tsc`) -> exit `0`
+  - `npm run test:qa:safe` -> exit `0` (`12/12` server unit, `5/5` client unit, `0` TS/ESLint errors, `26/26` Chromium Playwright)
+  - `cd client && npx next build --webpack` -> exit `0` (`15/15` routes including `/verify-email`)
+  - `cd server && ALLOW_TEST_DATA_MUTATION=true TEST_SUPABASE_PROJECT_REF=ltcugyzfxhedadktkuec npx vitest run --config vitest.integration.config.ts tests/integration/google-otp.test.ts` -> exit `0` (`4/4` passed)

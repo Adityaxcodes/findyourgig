@@ -4,10 +4,10 @@ import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { BrandLogo } from '@/components/brand-logo'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ArrowRight, BriefcaseBusiness, Loader2, Mail, Phone, Sparkles } from 'lucide-react'
+import { ArrowRight, BriefcaseBusiness, Loader2, Sparkles } from 'lucide-react'
 import { GoogleAuthButton } from '@/components/google-auth-button'
 import { OtpVerification } from '@/components/otp-verification'
-import { formatE164Phone, mapAuthError, normalizeEmail, syncProfileWithStatus } from '@/lib/auth'
+import { mapAuthError, normalizeEmail, syncProfileWithStatus } from '@/lib/auth'
 import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 
 function BrandMark() {
@@ -40,10 +40,6 @@ export function LoginPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const callbackError = searchParams.get('error')
-  const [authMethod, setAuthMethod] = useState<'phone' | 'email'>('phone')
-  const [countryCode, setCountryCode] = useState('+91')
-  const [phoneInput, setPhoneInput] = useState('')
-  const [e164Phone, setE164Phone] = useState<string | null>(null)
   const [emailInput, setEmailInput] = useState('')
   const [normalizedEmail, setNormalizedEmail] = useState<string | null>(null)
   const [step, setStep] = useState<'form' | 'otp'>('form')
@@ -60,45 +56,9 @@ export function LoginPage() {
     setIsUnregistered(false)
     setInfoMessage(null)
 
-    if (authMethod === 'email') {
-      const cleanEmail = normalizeEmail(emailInput)
-      if (!cleanEmail) {
-        setError('Please enter a valid email address.')
-        return
-      }
-
-      setIsLoading(true)
-      try {
-        const supabase = getSupabaseBrowserClient()
-        const { error: otpError } = await supabase.auth.signInWithOtp({
-          email: cleanEmail,
-          options: {
-            shouldCreateUser: false,
-          },
-        })
-
-        if (otpError) {
-          const mapped = mapAuthError(otpError, 'login', 'email')
-          setError(mapped.message)
-          setIsUnregistered(Boolean(mapped.isUnregistered))
-          return
-        }
-
-        setNormalizedEmail(cleanEmail)
-        setStep('otp')
-      } catch (err) {
-        const mapped = mapAuthError(err, 'login', 'email')
-        setError(mapped.message)
-        setIsUnregistered(Boolean(mapped.isUnregistered))
-      } finally {
-        setIsLoading(false)
-      }
-      return
-    }
-
-    const formatted = formatE164Phone(countryCode, phoneInput)
-    if (!formatted) {
-      setError('Please enter a valid phone number.')
+    const cleanEmail = normalizeEmail(emailInput)
+    if (!cleanEmail) {
+      setError('Please enter a valid email address.')
       return
     }
 
@@ -106,23 +66,23 @@ export function LoginPage() {
     try {
       const supabase = getSupabaseBrowserClient()
       const { error: otpError } = await supabase.auth.signInWithOtp({
-        phone: formatted,
+        email: cleanEmail,
         options: {
           shouldCreateUser: false,
         },
       })
 
       if (otpError) {
-        const mapped = mapAuthError(otpError, 'login', 'phone')
+        const mapped = mapAuthError(otpError, 'login')
         setError(mapped.message)
         setIsUnregistered(Boolean(mapped.isUnregistered))
         return
       }
 
-      setE164Phone(formatted)
+      setNormalizedEmail(cleanEmail)
       setStep('otp')
     } catch (err) {
-      const mapped = mapAuthError(err, 'login', 'phone')
+      const mapped = mapAuthError(err, 'login')
       setError(mapped.message)
       setIsUnregistered(Boolean(mapped.isUnregistered))
     } finally {
@@ -131,32 +91,23 @@ export function LoginPage() {
   }
 
   const handleVerifyOtp = async (token: string) => {
-    if (authMethod === 'phone' && !e164Phone) return
-    if (authMethod === 'email' && !normalizedEmail) return
+    if (!normalizedEmail) return
     setError(null)
     setInfoMessage(null)
     setIsLoading(true)
 
     try {
       const supabase = getSupabaseBrowserClient()
-      const { data, error: verifyError } =
-        authMethod === 'email'
-          ? await supabase.auth.verifyOtp({
-              email: normalizedEmail!,
-              token,
-              type: 'email',
-            })
-          : await supabase.auth.verifyOtp({
-              phone: e164Phone!,
-              token,
-              type: 'sms',
-            })
+      const { data, error: verifyError } = await supabase.auth.verifyOtp({
+        email: normalizedEmail,
+        token,
+        type: 'email',
+      })
 
       if (verifyError || !data.session) {
         const mapped = mapAuthError(
           verifyError || new Error('Verification failed.'),
-          'otp',
-          authMethod
+          'otp'
         )
         setError(mapped.message)
         return
@@ -174,7 +125,7 @@ export function LoginPage() {
       router.push(target)
       router.refresh()
     } catch (err) {
-      const mapped = mapAuthError(err, 'otp', authMethod)
+      const mapped = mapAuthError(err, 'otp')
       setError(mapped.message)
     } finally {
       setIsLoading(false)
@@ -182,38 +133,29 @@ export function LoginPage() {
   }
 
   const handleResendOtp = async () => {
-    if (authMethod === 'phone' && !e164Phone) return
-    if (authMethod === 'email' && !normalizedEmail) return
+    if (!normalizedEmail) return
     setError(null)
     setInfoMessage(null)
     setIsResending(true)
 
     try {
       const supabase = getSupabaseBrowserClient()
-      const { error: resendError } =
-        authMethod === 'email'
-          ? await supabase.auth.signInWithOtp({
-              email: normalizedEmail!,
-              options: {
-                shouldCreateUser: false,
-              },
-            })
-          : await supabase.auth.signInWithOtp({
-              phone: e164Phone!,
-              options: {
-                shouldCreateUser: false,
-              },
-            })
+      const { error: resendError } = await supabase.auth.signInWithOtp({
+        email: normalizedEmail,
+        options: {
+          shouldCreateUser: false,
+        },
+      })
 
       if (resendError) {
-        const mapped = mapAuthError(resendError, 'login', authMethod)
+        const mapped = mapAuthError(resendError, 'login')
         setError(mapped.message)
         return
       }
 
       setInfoMessage('A new verification code has been sent.')
     } catch (err) {
-      const mapped = mapAuthError(err, 'login', authMethod)
+      const mapped = mapAuthError(err, 'login')
       setError(mapped.message)
     } finally {
       setIsResending(false)
@@ -246,90 +188,21 @@ export function LoginPage() {
               <h2 id="welcome-title">Welcome back<span>.</span></h2>
               <p className="form-description">Pick up right where you left off. Your next opportunity is waiting.</p>
 
-              <div className="auth-method-tabs" role="tablist" aria-label="Sign-in method">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMethod === 'phone'}
-                  className={`auth-method-tab ${authMethod === 'phone' ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setAuthMethod('phone')
-                    setError(null)
-                    setIsUnregistered(false)
-                  }}
-                  disabled={isLoading}
-                >
-                  <Phone size={13} />
-                  <span>Phone</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMethod === 'email'}
-                  className={`auth-method-tab ${authMethod === 'email' ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setAuthMethod('email')
-                    setError(null)
-                    setIsUnregistered(false)
-                  }}
-                  disabled={isLoading}
-                >
-                  <Mail size={13} />
-                  <span>Email</span>
-                </button>
-              </div>
-
               <div className="login-fields">
-                {authMethod === 'phone' ? (
-                  <>
-                    <label className="field-label" htmlFor="phone">Phone number</label>
-                    <div className="phone-field">
-                      <label className="country-select-label" htmlFor="country-code">Country code</label>
-                      <select
-                        id="country-code"
-                        className="country-select"
-                        value={countryCode}
-                        onChange={(e) => setCountryCode(e.target.value)}
-                        aria-label="Country calling code"
-                        disabled={isLoading}
-                      >
-                        <option value="+91">IN&nbsp; +91</option>
-                        <option value="+1">US&nbsp; +1</option>
-                        <option value="+44">UK&nbsp; +44</option>
-                        <option value="+61">AU&nbsp; +61</option>
-                      </select>
-                      <span className="field-divider" aria-hidden="true" />
-                      <input
-                        id="phone"
-                        type="tel"
-                        inputMode="tel"
-                        autoComplete="tel-national"
-                        placeholder="Your phone number"
-                        value={phoneInput}
-                        onChange={(e) => setPhoneInput(e.target.value)}
-                        disabled={isLoading}
-                      />
-                    </div>
-                    <p className="field-hint">We&apos;ll send a 6-digit code to verify your phone number.</p>
-                  </>
-                ) : (
-                  <>
-                    <label className="field-label" htmlFor="login-email">Email address</label>
-                    <div className="phone-field">
-                      <input
-                        id="login-email"
-                        type="email"
-                        inputMode="email"
-                        autoComplete="email"
-                        placeholder="you@example.com"
-                        value={emailInput}
-                        onChange={(e) => setEmailInput(e.target.value)}
-                        disabled={isLoading}
-                      />
-                    </div>
-                    <p className="field-hint">We&apos;ll send a 6-digit verification code to your email.</p>
-                  </>
-                )}
+                <label className="field-label" htmlFor="login-email">Email address</label>
+                <div className="phone-field">
+                  <input
+                    id="login-email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    disabled={isLoading}
+                  />
+                </div>
+                <p className="field-hint">We&apos;ll send a 6-digit verification code to your email.</p>
 
                 {displayedError && (
                   <p className="auth-error" role="alert">
@@ -371,8 +244,7 @@ export function LoginPage() {
             </form>
           ) : (
             <OtpVerification
-              target={(authMethod === 'email' ? normalizedEmail : e164Phone) || ''}
-              channel={authMethod}
+              target={normalizedEmail || ''}
               variant="login"
               isVerifying={isLoading}
               isResending={isResending}

@@ -65,7 +65,56 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(loginUrl)
   }
 
-  // Ensure the PostgreSQL user profile exists immediately after OAuth sign-in
+  // Check if this OAuth session requires additional email OTP verification
+  let otpRequired = true
+  try {
+    const statusRes = await fetch(`${API_BASE_URL}/api/auth/google-otp/status`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${data.session.access_token}`,
+      },
+      cache: 'no-store',
+    })
+    const statusJson = await statusRes.json().catch(() => null)
+    if (statusRes.ok && statusJson?.success) {
+      otpRequired = Boolean(statusJson.data?.required)
+    }
+  } catch {
+    // Fail closed: require OTP verification on /verify-email
+    otpRequired = true
+  }
+
+  if (otpRequired) {
+    const verifyUrl = new URL('/verify-email', origin)
+    verifyUrl.searchParams.set('next', nextPath)
+
+    try {
+      const sendRes = await fetch(`${API_BASE_URL}/api/auth/google-otp/send`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${data.session.access_token}`,
+        },
+        body: JSON.stringify({}),
+        cache: 'no-store',
+      })
+      if (!sendRes.ok) {
+        const sendJson = await sendRes.json().catch(() => null)
+        if (sendJson?.error) {
+          verifyUrl.searchParams.set('sendError', String(sendJson.error))
+        }
+      }
+    } catch {
+      verifyUrl.searchParams.set(
+        'sendError',
+        'Could not send verification email automatically. Click Resend code to try again.'
+      )
+    }
+
+    return NextResponse.redirect(verifyUrl)
+  }
+
+  // Already verified or non-OAuth session: ensure PostgreSQL user profile exists
   let isNewUser = false
   try {
     const profileRes = await fetch(`${API_BASE_URL}/api/auth/profile`, {

@@ -23,3 +23,22 @@ export function getSupabaseAdmin(): SupabaseClient {
 
   return cachedAdminClient;
 }
+
+/**
+ * Creates a fresh, non-persistent Supabase client for server-side OTP
+ * send/verify calls so the caller's session is never mutated.
+ */
+export function createEphemeralSupabaseClient(): SupabaseClient {
+  if (!supabaseUrl || !supabaseServiceRoleKey) {
+    throw new Error(
+      "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured in server/.env"
+    );
+  }
+
+  return createClient(supabaseUrl, supabaseServiceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+}

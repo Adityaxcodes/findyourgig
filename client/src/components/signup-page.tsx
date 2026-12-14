@@ -4,21 +4,17 @@ import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { BrandLogo } from '@/components/brand-logo'
 import { useRouter } from 'next/navigation'
-import { ArrowRight, ArrowUpRight, Check, Loader2, Mail, Phone, Sparkles } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Check, Loader2, Sparkles } from 'lucide-react'
 import { GoogleAuthButton } from '@/components/google-auth-button'
 import { OtpVerification } from '@/components/otp-verification'
-import { formatE164Phone, mapAuthError, normalizeEmail, syncProfileWithStatus } from '@/lib/auth'
+import { mapAuthError, normalizeEmail, syncProfileWithStatus } from '@/lib/auth'
 import { getSupabaseBrowserClient } from '@/lib/supabase/client'
 
 const benefits = ['Discover work that feels like you', 'Meet people who get your craft', 'Make your next move, together']
 
 export default function SignupPage() {
   const router = useRouter()
-  const [authMethod, setAuthMethod] = useState<'phone' | 'email'>('phone')
   const [fullName, setFullName] = useState('')
-  const [countryCode, setCountryCode] = useState('+91')
-  const [phoneInput, setPhoneInput] = useState('')
-  const [e164Phone, setE164Phone] = useState<string | null>(null)
   const [emailInput, setEmailInput] = useState('')
   const [normalizedEmail, setNormalizedEmail] = useState<string | null>(null)
   const [step, setStep] = useState<'form' | 'otp'>('form')
@@ -38,46 +34,9 @@ export default function SignupPage() {
       return
     }
 
-    if (authMethod === 'email') {
-      const cleanEmail = normalizeEmail(emailInput)
-      if (!cleanEmail) {
-        setError('Please enter a valid email address.')
-        return
-      }
-
-      setIsLoading(true)
-      try {
-        const supabase = getSupabaseBrowserClient()
-        const { error: otpError } = await supabase.auth.signInWithOtp({
-          email: cleanEmail,
-          options: {
-            shouldCreateUser: true,
-            data: {
-              full_name: trimmedName,
-            },
-          },
-        })
-
-        if (otpError) {
-          const mapped = mapAuthError(otpError, 'signup', 'email')
-          setError(mapped.message)
-          return
-        }
-
-        setNormalizedEmail(cleanEmail)
-        setStep('otp')
-      } catch (err) {
-        const mapped = mapAuthError(err, 'signup', 'email')
-        setError(mapped.message)
-      } finally {
-        setIsLoading(false)
-      }
-      return
-    }
-
-    const formatted = formatE164Phone(countryCode, phoneInput)
-    if (!formatted) {
-      setError('Please enter a valid phone number.')
+    const cleanEmail = normalizeEmail(emailInput)
+    if (!cleanEmail) {
+      setError('Please enter a valid email address.')
       return
     }
 
@@ -85,7 +44,7 @@ export default function SignupPage() {
     try {
       const supabase = getSupabaseBrowserClient()
       const { error: otpError } = await supabase.auth.signInWithOtp({
-        phone: formatted,
+        email: cleanEmail,
         options: {
           shouldCreateUser: true,
           data: {
@@ -95,15 +54,15 @@ export default function SignupPage() {
       })
 
       if (otpError) {
-        const mapped = mapAuthError(otpError, 'signup', 'phone')
+        const mapped = mapAuthError(otpError, 'signup')
         setError(mapped.message)
         return
       }
 
-      setE164Phone(formatted)
+      setNormalizedEmail(cleanEmail)
       setStep('otp')
     } catch (err) {
-      const mapped = mapAuthError(err, 'signup', 'phone')
+      const mapped = mapAuthError(err, 'signup')
       setError(mapped.message)
     } finally {
       setIsLoading(false)
@@ -111,32 +70,23 @@ export default function SignupPage() {
   }
 
   const handleVerifyOtp = async (token: string) => {
-    if (authMethod === 'phone' && !e164Phone) return
-    if (authMethod === 'email' && !normalizedEmail) return
+    if (!normalizedEmail) return
     setError(null)
     setInfoMessage(null)
     setIsLoading(true)
 
     try {
       const supabase = getSupabaseBrowserClient()
-      const { data, error: verifyError } =
-        authMethod === 'email'
-          ? await supabase.auth.verifyOtp({
-            email: normalizedEmail!,
-            token,
-            type: 'email',
-          })
-          : await supabase.auth.verifyOtp({
-            phone: e164Phone!,
-            token,
-            type: 'sms',
-          })
+      const { data, error: verifyError } = await supabase.auth.verifyOtp({
+        email: normalizedEmail,
+        token,
+        type: 'email',
+      })
 
       if (verifyError || !data.session) {
         const mapped = mapAuthError(
           verifyError || new Error('Verification failed.'),
-          'otp',
-          authMethod
+          'otp'
         )
         setError(mapped.message)
         return
@@ -156,7 +106,7 @@ export default function SignupPage() {
       router.push(target)
       router.refresh()
     } catch (err) {
-      const mapped = mapAuthError(err, 'otp', authMethod)
+      const mapped = mapAuthError(err, 'otp')
       setError(mapped.message)
     } finally {
       setIsLoading(false)
@@ -164,44 +114,32 @@ export default function SignupPage() {
   }
 
   const handleResendOtp = async () => {
-    if (authMethod === 'phone' && !e164Phone) return
-    if (authMethod === 'email' && !normalizedEmail) return
+    if (!normalizedEmail) return
     setError(null)
     setInfoMessage(null)
     setIsResending(true)
 
     try {
       const supabase = getSupabaseBrowserClient()
-      const { error: resendError } =
-        authMethod === 'email'
-          ? await supabase.auth.signInWithOtp({
-            email: normalizedEmail!,
-            options: {
-              shouldCreateUser: true,
-              data: {
-                full_name: fullName.trim(),
-              },
-            },
-          })
-          : await supabase.auth.signInWithOtp({
-            phone: e164Phone!,
-            options: {
-              shouldCreateUser: true,
-              data: {
-                full_name: fullName.trim(),
-              },
-            },
-          })
+      const { error: resendError } = await supabase.auth.signInWithOtp({
+        email: normalizedEmail,
+        options: {
+          shouldCreateUser: true,
+          data: {
+            full_name: fullName.trim(),
+          },
+        },
+      })
 
       if (resendError) {
-        const mapped = mapAuthError(resendError, 'signup', authMethod)
+        const mapped = mapAuthError(resendError, 'signup')
         setError(mapped.message)
         return
       }
 
       setInfoMessage('A new verification code has been sent.')
     } catch (err) {
-      const mapped = mapAuthError(err, 'signup', authMethod)
+      const mapped = mapAuthError(err, 'signup')
       setError(mapped.message)
     } finally {
       setIsResending(false)
@@ -243,37 +181,6 @@ export default function SignupPage() {
               <h2 id="signup-heading">Find your people.<br /><span>Get started.</span></h2>
               <p className="form-intro">Create your account and make room for what&apos;s next.</p>
 
-              <div className="auth-method-tabs" role="tablist" aria-label="Sign-up method">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMethod === 'phone'}
-                  className={`auth-method-tab ${authMethod === 'phone' ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setAuthMethod('phone')
-                    setError(null)
-                  }}
-                  disabled={isLoading}
-                >
-                  <Phone size={13} />
-                  <span>Phone</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={authMethod === 'email'}
-                  className={`auth-method-tab ${authMethod === 'email' ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setAuthMethod('email')
-                    setError(null)
-                  }}
-                  disabled={isLoading}
-                >
-                  <Mail size={13} />
-                  <span>Email</span>
-                </button>
-              </div>
-
               <div className="signup-fields">
                 <label className="signup-field" htmlFor="full-name">
                   <span>Full name</span>
@@ -288,52 +195,20 @@ export default function SignupPage() {
                     disabled={isLoading}
                   />
                 </label>
-                {authMethod === 'phone' ? (
-                  <label className="signup-field" htmlFor="phone-number">
-                    <span>Phone number</span>
-                    <div className="phone-input-wrap">
-                      <select
-                        aria-label="Country calling code"
-                        name="country-code"
-                        value={countryCode}
-                        onChange={(e) => setCountryCode(e.target.value)}
-                        disabled={isLoading}
-                      >
-                        <option value="+91">🇮🇳 &nbsp; +91</option>
-                        <option value="+1">🇺🇸 &nbsp; +1</option>
-                        <option value="+44">🇬🇧 &nbsp; +44</option>
-                        <option value="+61">🇦🇺 &nbsp; +61</option>
-                      </select>
-                      <span className="phone-divider" aria-hidden="true" />
-                      <input
-                        id="phone-number"
-                        name="phone-number"
-                        type="tel"
-                        placeholder="00000 00000"
-                        autoComplete="tel-national"
-                        inputMode="tel"
-                        value={phoneInput}
-                        onChange={(e) => setPhoneInput(e.target.value)}
-                        disabled={isLoading}
-                      />
-                    </div>
-                  </label>
-                ) : (
-                  <label className="signup-field" htmlFor="signup-email">
-                    <span>Email address</span>
-                    <input
-                      id="signup-email"
-                      name="email"
-                      type="email"
-                      placeholder="you@example.com"
-                      autoComplete="email"
-                      inputMode="email"
-                      value={emailInput}
-                      onChange={(e) => setEmailInput(e.target.value)}
-                      disabled={isLoading}
-                    />
-                  </label>
-                )}
+                <label className="signup-field" htmlFor="signup-email">
+                  <span>Email address</span>
+                  <input
+                    id="signup-email"
+                    name="email"
+                    type="email"
+                    placeholder="you@example.com"
+                    autoComplete="email"
+                    inputMode="email"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    disabled={isLoading}
+                  />
+                </label>
               </div>
 
               {error && (
@@ -366,8 +241,7 @@ export default function SignupPage() {
             </form>
           ) : (
             <OtpVerification
-              target={(authMethod === 'email' ? normalizedEmail : e164Phone) || ''}
-              channel={authMethod}
+              target={normalizedEmail || ''}
               variant="signup"
               isVerifying={isLoading}
               isResending={isResending}

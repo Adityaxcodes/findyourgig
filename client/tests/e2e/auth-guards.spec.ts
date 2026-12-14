@@ -45,22 +45,19 @@ test.describe('Protected Route Guards & Auth Validation (Read-Only)', () => {
       await expect(page.getByRole('heading', { name: /Welcome back/i })).toBeVisible()
     }
 
+    await page.goto('/verify-email')
+    await expect(page).toHaveURL(/\/login$/)
+
     expect(pageErrors).toEqual([])
     expect(failedRequests).toEqual([])
   })
 
-  test('login page validates phone and email client-side without sending OTP', async ({ page }) => {
+  test('login page validates email client-side without sending OTP', async ({ page }) => {
     const { pageErrors, failedRequests } = attachErrorCollectors(page)
 
     await page.goto('/login')
 
-    // Invalid phone validation
-    await page.getByLabel('Phone number').fill('123')
-    await page.getByRole('button', { name: /Continue$/i }).click()
-    await expect(page.locator('p.auth-error[role="alert"]')).toContainText(/valid phone number/i)
-
-    // Switch to Email tab and test invalid email validation
-    await page.getByRole('tab', { name: 'Email' }).click()
+    // Invalid email validation
     await page.getByLabel('Email address').fill('not-an-email')
     await page.getByRole('button', { name: /Continue$/i }).click()
     await expect(page.locator('p.auth-error[role="alert"]')).toContainText(/valid email address/i)
@@ -69,7 +66,7 @@ test.describe('Protected Route Guards & Auth Validation (Read-Only)', () => {
     expect(failedRequests).toEqual([])
   })
 
-  test('signup page validates full name, phone, and email client-side without sending OTP', async ({ page }) => {
+  test('signup page validates full name and email client-side without sending OTP', async ({ page }) => {
     const { pageErrors, failedRequests } = attachErrorCollectors(page)
 
     await page.goto('/signup')
@@ -79,14 +76,8 @@ test.describe('Protected Route Guards & Auth Validation (Read-Only)', () => {
     await page.getByRole('button', { name: /Create Account/i }).click()
     await expect(page.locator('p.auth-error[role="alert"]')).toContainText(/at least 2 characters/i)
 
-    // Valid name, invalid phone
+    // Valid name, invalid email
     await page.getByLabel('Full name').fill('Alex Morgan')
-    await page.getByLabel('Phone number').fill('12')
-    await page.getByRole('button', { name: /Create Account/i }).click()
-    await expect(page.locator('p.auth-error[role="alert"]')).toContainText(/valid phone number/i)
-
-    // Switch to Email tab and test invalid email
-    await page.getByRole('tab', { name: 'Email' }).click()
     await page.getByLabel('Email address').fill('bad@')
     await page.getByRole('button', { name: /Create Account/i }).click()
     await expect(page.locator('p.auth-error[role="alert"]')).toContainText(/valid email address/i)
